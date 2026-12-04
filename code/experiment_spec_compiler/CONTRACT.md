@@ -1,0 +1,241 @@
+# Experiment Contract: `experiment_spec_compiler` (Frozen Wave 0 Spec)
+
+This document is the single frozen interface shared across all `/swarm` workers (`isabelle-adequacy`, `mlir-compiler`, `isabelle-validator`, `bridge-tester`, and `spec-reviewer`) on branch `con-spec-compiler-experiment`.
+
+Any change to the surface syntax, `Value-dist` MLIR dialect, S-expression schema, or toolchain paths requires `@coordinator` sign-off before merging.
+
+---
+
+## 0. Scope & Non-Leakage Rules
+
+- **In scope (Stages 0–3):** Surface grammar of `Syntax.thy`, `Value-dist` (`vdist`) MLIR dialect, zero-rewrite spine (`mem2reg`, `sccp`, `cse`, `canonicalize`, `resolve-vdist-instances`), compositional Isabelle validator (`export_code` + Poly/ML CLI + `xDSL` bridge), and Stage 3 proven algebraic rewrites (`x ± 0`, `(x ± c1) ± c2`).
+- **Hard-stopped (Stretch Goals S1–S4 — DO NOT IMPLEMENT):**
+  - `S1`: Small-step continuation machine (`M1–M5`).
+  - `S2`: Booleans, comparisons, conditionals (`scf.if`), structured loops (`scf.for`/`scf.while`), or recursion.
+  - `S3`: Linear register lowering, bitwidth narrowing (`i32`), `in-place-updates` consumption checks, ancilla `release`, or MQT `qc` circuit lowering.
+  - `S4`: Universal (`∀p`) elaboration / replay compiler proofs (`2A+`/`2C`).
+- **Zero bias leakage from `experiment_existing_ir`:**
+  - Never import from `experiment_existing_ir` (`code/helper/tests/test_layering.py` enforces this).
+  - Never introduce `i32` / fixed-width integer lock-in, rank-0 `memref<!dist>` reference cells, `dist.is_single`, `DROP` assertions, or `add_assign` consumption checks.
+
+---
+
+## 1. Surface Syntax (1-to-1 with `Syntax.thy`)
+
+The frontend accepts **exactly** the core language formalised in `code/formalisation/isabelle/big_step_rv_semantics/Syntax.thy`:
+
+```text
+program   ::= stmt* "return" expr ";"
+stmt      ::= ident "=" expr ";"                  -> SAssign
+            | ident ("+=" | "-=" | "*=" | "/=") expr ";"  -> SUpdate
+            | expr ";"                            -> SExpr
+expr      ::= number                              -> EReal (exact rational)
+            | "-" number                          -> EReal (negative rational)
+            | "-" expr                            -> EOp Sub (EReal 0) expr
+            | ident                               -> EVar
+            | "dist" "(" ident ")"                -> EDist law_name
+            | "[" expr ("," expr)* "]"            -> EVec (non-empty)
+            | expr ("+" | "-" | "*" | "/") expr   -> EOp
+            | "(" expr ")"
+```
+
+- **Lexical rules:**
+  - `ident`: `[a-zA-Z_][a-zA-Z0-9_]*`, excluding reserved keywords `dist` and `return`.
+  - `number`: integer (`0`, `42`) or decimal (`1.5` = `3/2`), represented exactly as reduced rational `(num, den)` with `den > 0`.
+  - Operator precedence: unary `-` > `*`, `/` (left-assoc) > `+`, `-` (left-assoc).
+  - Whitespace and `#` line comments (if any) are ignored.
+  - **Reject anything outside `Syntax.thy`** (no `if`, `for`, `while`, `?=`, comparisons, booleans, functions, or empty vectors `[]`).
+- **Symbolic distributions:** `dist(u)` names an abstract real probability law `u :: string` interpreted under any valid `law_env :: string => real measure` satisfying `∀k. is_real_law (law_env k)`.
+
+### Elaboration Refresh/Share Semantics (`BigStep.thy` faithful)
+
+- `x = e;` (`SAssign`):
+  - Bare variable (`EVar`) or fresh distribution literal (`EDist`): **share** (no `vdist.instance`).
+  - Scalar literal (`EReal`) or real-typed expression (`!vdist.real`): no `vdist.instance` (`S_Assign_Keep`).
+  - Computed scalar distribution expression (`EOp` resulting in `!vdist.dist<!vdist.real>`): emit `vdist.instance` (`S_Assign_Computed_Scalar`). E.g. `b = a + 0;` emits `vdist.instance`.
+  - Vector literal `[e1, ..., ek]` (`S_Assign_Vector`): apply componentwise `commit_assign_scalar` (emit `vdist.instance` on each component `e_i` that has type `!vdist.dist<!vdist.real>` and is NOT `EVar` or `EDist`).
+  - Computed vector expression `EOp` resulting in `!vdist.vec<...>` (`S_Assign_Computed_Vector`): apply `reprep_vec` (extract each component, emit `vdist.instance` on every `!vdist.dist<!vdist.real>` component, repack with `vdist.vec`).
+- `x += e;` / `x -= e;` / `x *= e;` / `x /= e;` (`SUpdate`):
+  - Load `x`, compute `op`, store back to `x` — **no `vdist.instance`** (matches `S_Update` in `BigStep.thy`).
+- `e;` (`SExpr`):
+  - Evaluate `e` without binding a variable (dead allocations/ops remain in `MLIR_pre` and may be removed by DCE in `MLIR_post` via `F2_ext_out_law`).
+- `return e;` (`PReturn`):
+  - Scalar expression `e` returned via `vdist.return` (no `vdist.instance`).
+
+---
+
+## 2. `Value-dist` MLIR Dialect (`vdist`)
+
+- **Dialect name:** `vdist`
+- **C++ namespace:** `::spec_compiler::vdist`
+- **Module wrapper:**
+  ```mlir
+  module {
+    func.func @main() -> <T_scalar> {
+      ...
+      vdist.return %res : <T_scalar>
+    }
+  }
+  ```
+
+### Types (all implement `MemRefElementTypeInterface`)
+- `!vdist.real` — exact unbounded mathematical real with value-local failure `real_err` (`real option`).
+- `!vdist.dist<!vdist.real>` — random variable over `real_err`.
+- `!vdist.vec<T0, T1, ...>` — non-empty heterogeneous vector of scalar types (`!vdist.real` or `!vdist.dist<!vdist.real>`).
+
+### Attributes
+- `#vdist.rat<num, den>` — exact rational with `int64_t num`, `int64_t den > 0`, reduced (`gcd(|num|, den) == 1`; zero is `#vdist.rat<0, 1>`).
+
+### Operations
+1. `vdist.const #vdist.rat<num, den> : !vdist.real`
+   - Traits: `[Pure, ConstantLike]`
+2. `vdist.dist "law_name" : !vdist.dist<!vdist.real>`
+   - Traits/Effects: `Res<..., [MemAlloc]>` (NOT `Pure`, so CSE never merges two independent distributions, while DCE can remove unused ones).
+3. `vdist.add %lhs, %rhs : T1, T2 -> T3`
+   - Traits: `[Pure]`. Scalar+scalar or vec+vec (same length).
+   - Stage 1 folder: folds **only** two `vdist.const` operands. No algebraic rewrites in Stage 1.
+4. `vdist.sub %lhs, %rhs : T1, T2 -> T3`
+   - Traits: `[Pure]`. Scalar-scalar or vec-vec (same length).
+   - Stage 1 folder: folds **only** two `vdist.const` operands.
+5. `vdist.mul %lhs, %rhs : T1, T2 -> T3`
+   - Traits: `[Pure]`. Scalar*scalar, vec*scalar, or scalar*vec.
+   - Stage 1 folder: folds **only** two `vdist.const` operands.
+6. `vdist.div %lhs, %rhs : T1, T2 -> T3`
+   - Traits: `[Pure]`. Scalar/scalar or vec/scalar.
+   - Stage 1 folder: folds **only** two `vdist.const` operands when `rhs != 0`. **Never** folds division by zero.
+7. `vdist.dot %lhs, %rhs : !vdist.vec<...>, !vdist.vec<...> -> T_scalar`
+   - Traits: `[Pure]`. Inner product of two equal-length vectors (`T_scalar` is `!vdist.real` if all elements of both vectors are `!vdist.real`, else `!vdist.dist<!vdist.real>`).
+8. `vdist.vec (%e0, %e1, ...) : (T0, T1, ...) -> !vdist.vec<T0, T1, ...>`
+   - Traits: `[Pure]`. Non-empty tuple of scalar values.
+9. `vdist.extract %v[idx] : !vdist.vec<...> -> T_i`
+   - Traits: `[Pure]`. `I64Attr:$index` (`0 <= idx < len`).
+10. `vdist.instance %x : !vdist.dist<!vdist.real> -> !vdist.dist<!vdist.real>`
+    - Traits/Effects: `Res<..., [MemAlloc]>`. Emitted iff `mode(e) = refresh`.
+    - Resolved by `--resolve-vdist-instances` via history replay: clones the backward pure-op RV DAG of `%x` over **fresh** leaf `vdist.dist` allocations (processing in topological order so nested `vdist.instance` inputs are already resolved).
+11. `vdist.return %x : T_scalar`
+    - Traits: `[Pure, HasParent<"::mlir::func::FuncOp">, ReturnLike, Terminator]`.
+
+### Memory Slots (`MLIR_pre`) & Pass Spine
+- **Variable slots in `MLIR_pre`:** Elaboration emits plain `memref.alloca() : memref<T>` + `memref.store` + `memref.load` (promoted cleanly by stock `--mem2reg`). If a variable is rebound to a different MLIR type (e.g. `x = dist(u); x = 5;`), elaboration allocates a new `memref.alloca` slot for the new type and updates the variable's slot mapping.
+- **Stage 1 Zero-Rewrite Spine** (all passes independently switchable):
+  1. `--mem2reg` (stock)
+  2. `--sccp` (stock)
+  3. `--cse` (stock)
+  4. `--canonicalize` (stock)
+  5. `--resolve-vdist-instances` (custom `Value-dist`)
+- **Stage 3 Proven Algebraic Rewrites** (switchable `--vdist-rewrites`):
+  - Only Isabelle-proved `strict_op`-sound rules:
+    1. `x + 0 -> x` and `0 + x -> x`
+    2. `x - 0 -> x`
+    3. `(x ± c1) ± c2 -> x ± (c1 ± c2)` for constant `#vdist.rat` `c1, c2`
+  - Explicitly **forbidden**: `0 * x -> 0` and `x - x -> 0` (they erase `↯` / `None`).
+
+---
+
+## 3. Canonical S-Expression Schema (`validate.py` <-> `DistIR.thy` / `cli_main.sml`)
+
+All string atoms (`<str>`) use double-quoted ASCII with `\"` and `\\` escapes. All keywords/tags/integers are unquoted atoms. Lists are parenthesised `(...)`.
+
+### Top-Level Input
+```sexpr
+(certify <ast-prog> <ir-pre> <ir-post>)
+```
+
+### Exact Rational
+```sexpr
+(rat <signed-int> <pos-int>)
+```
+Examples: `5` -> `(rat 5 1)`, `-1.5` -> `(rat -3 2)`.
+
+### `<ast-prog>`
+```sexpr
+(prog (<stmt> ...) <expr>)
+
+<stmt>  ::= (assign "<vname>" <expr>)
+          | (update "<vname>" <binop> <expr>)
+          | (expr <expr>)
+
+<binop> ::= add | sub | mul | div
+
+<expr>  ::= (real (rat <signed-int> <pos-int>))
+          | (var "<vname>")
+          | (dist "<law_name>")
+          | (op <binop> <expr> <expr>)
+          | (vec (<expr> ...))
+```
+
+### `<ir-prog>`
+```sexpr
+(ir (<ir-op> ...) (return "<ssa>" <ty>))
+
+<ty>    ::= real
+          | dist
+          | (vec (<ty> ...))
+
+<ir-op> ::= (alloca "<ssa>" <ty>)
+          | (store "<ssa-val>" "<ssa-slot>")
+          | (load "<ssa>" "<ssa-slot>" <ty>)
+          | (const "<ssa>" (rat <signed-int> <pos-int>))
+          | (dist "<ssa>" "<law_name>")
+          | (op "<ssa>" <binop> "<ssa-lhs>" "<ssa-rhs>" <ty>)
+          | (dot "<ssa>" "<ssa-lhs>" "<ssa-rhs>" <ty>)
+          | (vec "<ssa>" ("<ssa-e0>" ...) <ty>)
+          | (extract "<ssa>" "<ssa-v>" <nat-idx> <ty>)
+          | (instance "<ssa>" "<ssa-in>")
+```
+
+### Certifier CLI Contract (`code/build/experiment_spec_compiler/spec-validator`)
+- Reads one `(certify ...)` S-expression from `stdin` (or from file path `argv[1]`).
+- Exit code `0` and stdout `CERTIFIED` when `check_prog_eq ast ir_pre ir_post` holds.
+- Exit code `1` and stdout `REJECTED: <reason>` when certification fails.
+- Exit code `2` and stderr/stdout `PARSE_ERROR: <reason>` on malformed S-expression input.
+
+---
+
+## 4. Exact Toolchain & Build Commands
+
+- **Isabelle2026 binary:**
+  - `${ISABELLE:-/home/student.unimelb.edu.au/ckavadias/opt/Isabelle2026/bin/isabelle}`
+  - Baseline session build:
+    `"$ISABELLE" build -D code/formalisation/isabelle/big_step_rv_semantics`
+  - Validator session build:
+    `"$ISABELLE" build -D code/formalisation/isabelle/spec_compiler_validator`
+- **Bundled Poly/ML (`polyc`) build:**
+  - Located under Isabelle2026 (`contrib/polyml-5.9.2-6/x86_64-linux/polyc` on Linux x86_64).
+  - `code/formalisation/isabelle/spec_compiler_validator/build_validator.sh` compiles exported `spec_validator.sml` + `cli_main.sml` with `polyc` into `code/build/experiment_spec_compiler/spec-validator`.
+- **C++ MLIR toolchain (`code/experiment_spec_compiler/cpp/build.sh`):**
+  - Portable Linux/macOS prefix detection: uses `${LLVM_PREFIX:-}` if set; else `/usr/lib/llvm-19` (verified on this Ubuntu 22.04 host: `clang-19`, `clang++-19`, `cmake` 3.22.1, `ninja` 1.10.1, `MLIRConfig.cmake`, `mlir-tblgen`), else `/usr/lib/llvm-20`, else `/opt/homebrew/opt/llvm`.
+  - Links **only** against LLVM/MLIR (`MLIRRegisterAllDialects`, `MLIRFuncDialect`, `MLIRMemRefDialect`, etc.) — **zero MQT Core dependency**.
+  - Output binary: `code/build/experiment_spec_compiler/spec-compiler-opt`.
+- **Python environment:**
+  - `code/.venv/bin/python` (Python 3.12.16 managed by `uv`, containing `lark==1.3.1`, `qiskit==2.6.3`, `xdsl==0.78.0`).
+  - Run tests from `code/`: `. ./env.sh && .venv/bin/python -m unittest discover -s experiment_spec_compiler/tests -t experiment_spec_compiler` and `./test.sh` (including `helper/tests/test_layering.py`).
+
+---
+
+## 5. Verification Corpus & Gate Fixtures
+
+### Positive Corpus (9 fixtures — must certify `CERTIFIED` with rewrites OFF and ON)
+1. Pure real arithmetic & constant folding: `x = 2 + 3; return x * 4;`
+2. Independent distributions: `a = dist(u); b = dist(u); return a - b;`
+3. Sharing via bare-name assignment: `a = dist(u); b = a; return a - b;`
+4. Computed re-preparation: `a = dist(u); b = a + 1; return b - a;`
+5. Refresh-preserving identity assignment: `a = dist(u); b = a + 0; return b - a;` (keeps `vdist.instance` in `MLIR_pre`, resolves to fresh `vdist.dist` in `MLIR_post` even when `x + 0 -> x` is enabled!)
+6. Updates without re-preparation: `a = dist(u); b = a; a += 1; return a - b;` (plus coverage for `-=`, `*=`, `/=`)
+7. Vectors: literal `[a, 2]`, elementwise `+`/`-`, scalar `*`/`/`, dot product `[a, 1] * [b, 2]`, componentwise re-preparation `v = [a + 1, a];` and `w = v + [1, 2];`
+8. Value-local failure `↯`: `return 1 / 0;`, `a = dist(u); return 1 / a;`, and unused failure dropped by DCE `z = 1 / 0; return 5;`
+9. Dead code & variable shadowing/reassignment: `x = dist(u); x = 5; return x;`
+
+### Adversarial Negative Corpus (Wave 2 — must all return `REJECTED`)
+1. Broken independence (bogus CSE): merge two `vdist.dist` ops into one shared SSA value.
+2. Dropped re-preparation: remove `vdist.instance` on `b = a + 0` (turning `refresh` into `share`).
+3. Wrong operand order: swap operands of `vdist.sub` or `vdist.div`.
+4. Corrupted constant: change constant `1` to `2` in `MLIR_post`.
+5. Wrong return value: return a different live SSA value.
+
+### `↯`-Erasing Negative Corpus (Wave 3 — must all return `REJECTED`)
+1. `0 * (1 / a) -> 0` seeded in `MLIR_post`.
+2. `(1 / a) - (1 / a) -> 0` seeded in `MLIR_post`.
+
+### Extension Hooks Documented (Not Implemented — Hard Stop Gate)
+- `S1` (small-step `M1–M5`), `S2` (conditionals/loops), `S3` (circuit lowering), `S4` (universal `2A+` elaboration proof) are documented as extension hooks in `Validator.thy` and this contract, and remain **unimplemented**.
