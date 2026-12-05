@@ -10,3 +10,5 @@ session Big_Step_RV_Semantics = "HOL-Probability" +
     Preservation
     Progress
     TypeSafety
+    Adequacy
+    HistoryReplay
