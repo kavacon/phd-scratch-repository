@@ -1,0 +1,6 @@
+session Spec_Compiler_Validator = Big_Step_RV_Semantics +
+  options [document = false]
+  theories
+    DistIR
+    Validator
+    Export
