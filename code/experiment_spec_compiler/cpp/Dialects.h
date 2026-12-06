@@ -24,4 +24,5 @@
 namespace spec_compiler {
 void registerVDistMem2Reg();
 void registerVDistInstances();
+void registerVDistRewrites();
 } // namespace spec_compiler

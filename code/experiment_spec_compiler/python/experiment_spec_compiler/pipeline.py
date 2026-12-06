@@ -18,6 +18,15 @@ SPINE_PASSES: tuple[str, ...] = (
     "resolve-vdist-instances",
 )
 
+REWRITE_SPINE_PASSES: tuple[str, ...] = (
+    "mem2reg",
+    "sccp",
+    "vdist-rewrites",
+    "cse",
+    "canonicalize",
+    "resolve-vdist-instances",
+)
+
 
 class PipelineError(RuntimeError):
     """Raised when ``spec-compiler-opt`` is missing or fails."""
@@ -53,8 +62,20 @@ def resolve_passes(
     passes: Sequence[str] | None = None,
     enabled: Mapping[str, bool] | None = None,
     skip: Sequence[str] = (),
+    rewrites: bool = False,
 ) -> tuple[str, ...]:
-    base = tuple(SPINE_PASSES if passes is None else passes)
+    if passes is None:
+        base = REWRITE_SPINE_PASSES if rewrites else SPINE_PASSES
+    else:
+        base_list = list(passes)
+        if rewrites and "vdist-rewrites" not in base_list:
+            for anchor in ("cse", "canonicalize", "resolve-vdist-instances"):
+                if anchor in base_list:
+                    base_list.insert(base_list.index(anchor), "vdist-rewrites")
+                    break
+            else:
+                base_list.append("vdist-rewrites")
+        base = tuple(base_list)
     skip_set = set(skip)
     selected: list[str] = []
     for name in base:
@@ -93,11 +114,12 @@ def compile_program(
     passes: Sequence[str] | None = None,
     enabled: Mapping[str, bool] | None = None,
     skip: Sequence[str] = (),
+    rewrites: bool = False,
     record_stages: bool = False,
     opt_bin: Path | None = None,
 ) -> CompileResult:
     elab = elaborate(source)
-    selected = resolve_passes(passes=passes, enabled=enabled, skip=skip)
+    selected = resolve_passes(passes=passes, enabled=enabled, skip=skip, rewrites=rewrites)
     if not record_stages:
         mlir_post = run_opt(elab.mlir_pre, selected, opt_bin=opt_bin) if selected else elab.mlir_pre
         return CompileResult(

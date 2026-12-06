@@ -6,7 +6,7 @@ import argparse
 from pathlib import Path
 import sys
 
-from experiment_spec_compiler.pipeline import SPINE_PASSES, compile_program
+from experiment_spec_compiler.pipeline import REWRITE_SPINE_PASSES, compile_program
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -18,8 +18,13 @@ def main(argv: list[str] | None = None) -> int:
         "--skip",
         nargs="*",
         default=[],
-        choices=SPINE_PASSES,
+        choices=REWRITE_SPINE_PASSES,
         help="Spine passes to switch off.",
+    )
+    parser.add_argument(
+        "--rewrites",
+        action="store_true",
+        help="Enable Stage 3 strict_op-sound algebraic rewrites (--vdist-rewrites).",
     )
     parser.add_argument("--pre-only", action="store_true", help="Print only MLIR_pre and exit.")
     parser.add_argument("--stages", action="store_true", help="Print intermediate IR after each pass.")
@@ -31,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.write(res.mlir_pre)
         return 0
 
-    res = compile_program(source, skip=args.skip, record_stages=args.stages)
+    res = compile_program(source, skip=args.skip, rewrites=args.rewrites, record_stages=args.stages)
     print("=== MLIR_pre ===")
     print(res.mlir_pre, end="")
     if args.stages:

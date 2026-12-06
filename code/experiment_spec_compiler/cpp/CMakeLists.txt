@@ -34,6 +34,7 @@ add_llvm_executable(spec-compiler-opt
   spec-compiler-opt.cpp
   ValueDist.cpp
   Instances.cpp
+  Rewrites.cpp
 )
 set_target_properties(spec-compiler-opt PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"

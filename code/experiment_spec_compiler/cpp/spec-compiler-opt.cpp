@@ -23,6 +23,7 @@ int main(int argc, char **argv) {
   mlir::func::registerFuncPasses();
   spec_compiler::registerVDistMem2Reg();
   spec_compiler::registerVDistInstances();
+  spec_compiler::registerVDistRewrites();
 
   mlir::DialectRegistry registry;
   mlir::registerAllDialects(registry);
