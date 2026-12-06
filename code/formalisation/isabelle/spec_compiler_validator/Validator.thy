@@ -7,13 +7,21 @@ section \<open>Compositional Region-Equivalence Interface\<close>
 text \<open>
   Open-state observational equivalence modulo a live-variable region \<open>L :: vname set\<close>.
   Wave 2 uses this interface to factor AST-vs-IR_pre and IR_pre-vs-IR_post soundness.
+  Wave 3 extends \<open>sym_op\<close> (via \<open>sym_add_rat\<close>) with proven \<open>strict_op\<close>-sound algebraic
+  normalisation (\<open>x + 0 = x\<close>, \<open>0 + x = x\<close>, \<open>x - 0 = x\<close>, \<open>(x \<plusminus> c1) \<plusminus> c2 = x \<plusminus> (c1 \<plusminus> c2)\<close>,
+  \<open>c2 + (x \<plusminus> c1) = x \<plusminus> (c2 \<plusminus> c1)\<close>), while intentionally keeping \<open>\<bottom>\<close>-erasing rules
+  (\<open>0 * x = 0\<close>, \<open>x * 0 = 0\<close>, \<open>x - x = 0\<close>) absent.
 
-  Extension hooks (NOT implemented in Wave 2):
-  - Wave 3 algebraic rewrites: extend \<open>sym_op\<close> / normaliser with proven \<open>strict_op\<close>-sound
-    rules (\<open>x + 0 = x\<close>, \<open>0 + x = x\<close>, \<open>x - 0 = x\<close>, \<open>(x \<plusminus> c1) \<plusminus> c2 = x \<plusminus> (c1 \<plusminus> c2)\<close>).
-  - Stretch S1: small-step continuation machine \<open>M1--M5\<close> over \<open>region_equiv\<close> frames.
-  - Stretch S2: structured control-flow regions (\<open>scf.if\<close> / \<open>scf.for\<close>) composing
-    via \<open>region_equiv L_in\<close> -> \<open>region_equiv L_out\<close>.
+  Unimplemented Stretch Goal extension hooks (DO NOT IMPLEMENT in Stages 0--3):
+  - Stretch S1: small-step continuation machine (\<open>M1--M5\<close>) over \<open>region_equiv\<close> frames.
+  - Stretch S2: booleans, comparisons, and structured control-flow regions
+    (\<open>scf.if\<close> / \<open>scf.for\<close> / \<open>scf.while\<close> / recursion) composing via
+    \<open>region_equiv L_in\<close> -> \<open>region_equiv L_out\<close>.
+  - Stretch S3: linear register lowering, bitwidth narrowing (\<open>i32\<close>),
+    \<open>in-place-updates\<close> consumption checks, ancilla \<open>release\<close>, and MQT \<open>qc\<close>
+    circuit lowering.
+  - Stretch S4: universal (\<open>\<forall>p\<close>) elaboration / replay compiler correctness
+    proofs (\<open>2A+\<close> / \<open>2C\<close>).
 \<close>
 
 definition restrict_env :: "vname set \<Rightarrow> val_env \<Rightarrow> val_env" where
@@ -283,7 +291,55 @@ proof -
   show ?thesis by simp
 qed
 
-section \<open>Symbolic RV DAG, Constant Folding, and Law-Table Realisation\<close>
+section \<open>Symbolic RV DAG, Constant Folding, Normalisation, and Law-Table Realisation\<close>
+
+lemma strict_op_Add_zero_right:
+  "strict_op Add x (Some 0) = x"
+  by (cases x) simp_all
+
+lemma strict_op_Add_zero_left:
+  "strict_op Add (Some 0) x = x"
+  by (cases x) simp_all
+
+lemma strict_op_Sub_zero_right:
+  "strict_op Sub x (Some 0) = x"
+  by (cases x) simp_all
+
+lemma strict_op_Add_comm:
+  "strict_op Add x y = strict_op Add y x"
+  by (cases x; cases y) simp_all
+
+lemma strict_op_Sub_eq_Add_uminus:
+  "strict_op Sub x (Some c) = strict_op Add x (Some (- c))"
+  by (cases x) simp_all
+
+lemma strict_op_Add_Add_const:
+  "strict_op Add (strict_op Add x (Some c1)) (Some c2) = strict_op Add x (Some (c1 + c2))"
+  by (cases x) simp_all
+
+lemma strict_op_Add_Sub_const:
+  "strict_op Sub (strict_op Add x (Some c1)) (Some c2) = strict_op Add x (Some (c1 - c2))"
+  by (cases x) simp_all
+
+lemma strict_op_Sub_Add_const:
+  "strict_op Add (strict_op Sub x (Some c1)) (Some c2) = strict_op Add x (Some (c2 - c1))"
+  by (cases x) simp_all
+
+lemma strict_op_Sub_Sub_const:
+  "strict_op Sub (strict_op Sub x (Some c1)) (Some c2) = strict_op Sub x (Some (c1 + c2))"
+  by (cases x) simp_all
+
+lemma strict_op_const_Add_Add:
+  "strict_op Add (Some c2) (strict_op Add x (Some c1)) = strict_op Add x (Some (c2 + c1))"
+  by (cases x) simp_all
+
+lemma strict_op_const_Add_Sub:
+  "strict_op Add (Some c2) (strict_op Sub x (Some c1)) = strict_op Add x (Some (c2 - c1))"
+  by (cases x) simp_all
+
+lemma strict_op_const_Add_const_left:
+  "strict_op Add (strict_op Add (Some c1) x) (Some c2) = strict_op Add x (Some (c1 + c2))"
+  by (cases x) simp_all
 
 datatype sym_scalar =
   SymRat rat
@@ -295,9 +351,17 @@ datatype sym_val =
   SymScalar sym_scalar
 | SymVec "sym_scalar list"
 
+fun sym_add_rat :: "sym_scalar \<Rightarrow> rat \<Rightarrow> sym_scalar" where
+  "sym_add_rat (SymRat a) b = SymRat (a + b)"
+| "sym_add_rat (SymOp Add x (SymRat c)) b = sym_add_rat x (c + b)"
+| "sym_add_rat (SymOp Sub x (SymRat c)) b = sym_add_rat x (b - c)"
+| "sym_add_rat (SymOp Add (SymRat c) x) b = sym_add_rat x (c + b)"
+| "sym_add_rat x b = (if b = 0 then x else SymOp Add x (SymRat b))"
+
 fun sym_op :: "binop \<Rightarrow> sym_scalar \<Rightarrow> sym_scalar \<Rightarrow> sym_scalar" where
-  "sym_op Add (SymRat a) (SymRat b) = SymRat (a + b)"
-| "sym_op Sub (SymRat a) (SymRat b) = SymRat (a - b)"
+  "sym_op Add a (SymRat b) = sym_add_rat a b"
+| "sym_op Add (SymRat a) b = sym_add_rat b a"
+| "sym_op Sub a (SymRat b) = sym_add_rat a (- b)"
 | "sym_op Mul (SymRat a) (SymRat b) = SymRat (a * b)"
 | "sym_op Div (SymRat a) (SymRat b) = (if b = 0 then SymOp Div (SymRat a) (SymRat b) else SymRat (a / b))"
 | "sym_op bop a b = SymOp bop a b"
@@ -380,49 +444,68 @@ lemma sem_sym_scalar_rename:
   "sem_sym_scalar id (sym_rename \<pi> s) = replay_scalar \<pi> (sem_sym_scalar id s)"
   by (auto simp: sem_sym_scalar_def eval_sym_err_rename replay_rv_def fun_eq_iff)
 
+lemma sym_has_leaf_add_rat[simp]:
+  "sym_has_leaf (sym_add_rat x b) = sym_has_leaf x"
+  by (induction x b rule: sym_add_rat.induct) auto
+
+lemma sym_leaves_add_rat[simp]:
+  "sym_leaves (sym_add_rat x b) = sym_leaves x"
+  by (induction x b rule: sym_add_rat.induct) auto
+
+lemma sym_has_leaf_op[simp]:
+  "sym_has_leaf (sym_op bop a b) \<longleftrightarrow> (sym_has_leaf a \<or> sym_has_leaf b)"
+  by (induction bop a b rule: sym_op.induct) auto
+
+lemma sym_leaves_op:
+  "sym_leaves (sym_op bop a b) \<subseteq> sym_leaves a \<union> sym_leaves b"
+  by (induction bop a b rule: sym_op.induct) auto
+
+lemma eval_sym_err_add_rat[simp]:
+  "eval_sym_err alloc (sym_add_rat x b) \<omega> =
+   strict_op Add (eval_sym_err alloc x \<omega>) (Some (of_rat b))"
+  by (induction x b rule: sym_add_rat.induct)
+     (simp_all add: of_rat_add of_rat_diff strict_op_Add_Add_const strict_op_Sub_Add_const
+                    strict_op_const_Add_const_left strict_op_Add_zero_right)
+
+lemma eval_sym_err_op[simp]:
+  "eval_sym_err alloc (sym_op bop a b) \<omega> =
+   strict_op bop (eval_sym_err alloc a \<omega>) (eval_sym_err alloc b \<omega>)"
+  by (induction bop a b rule: sym_op.induct)
+     (simp_all add: strict_op_Add_comm strict_op_Add_zero_left of_rat_minus
+                    strict_op_Sub_eq_Add_uminus of_rat_mult of_rat_divide)
+
 lemma sem_sym_scalar_op:
   "sem_sym_scalar alloc (sym_op bop a b) =
    op_scalar (sem_sym_scalar alloc a) bop (sem_sym_scalar alloc b)"
-proof (cases "\<exists>x y. a = SymRat x \<and> b = SymRat y")
-  case True
-  then obtain x y where ab: "a = SymRat x" "b = SymRat y" by blast
+proof (cases "sym_has_leaf a")
+  case True_a: True
   show ?thesis
-    by (cases bop) (auto simp: ab sem_sym_scalar_def of_rat_add of_rat_diff of_rat_mult of_rat_divide)
-next
-  case False
-  then have "sym_op bop a b = SymOp bop a b"
-    by (cases a) (cases b; cases bop; simp)+
-  then show ?thesis
-  proof (cases "sym_has_leaf a")
-    case True_a: True
-    show ?thesis
-    proof (cases "sym_has_leaf b")
-      case True_b: True
-      with \<open>sym_op bop a b = SymOp bop a b\<close> True_a show ?thesis
-        by (simp add: sem_sym_scalar_def fun_eq_iff)
-    next
-      case False_b: False
-      have eq: "(\<lambda>\<omega>. strict_op bop (eval_sym_err alloc a \<omega>) (eval_sym_err alloc b (\<lambda>_. None))) =
-                eval_sym_err alloc (SymOp bop a b)"
-        by (intro ext; simp; rule arg_cong2[where f="strict_op bop"]; rule refl eval_sym_err_const[OF False_b])
-      from \<open>sym_op bop a b = SymOp bop a b\<close> True_a False_b eq show ?thesis
-        by (simp add: sem_sym_scalar_def)
-    qed
+  proof (cases "sym_has_leaf b")
+    case True_b: True
+    with True_a show ?thesis
+      by (simp add: sem_sym_scalar_def fun_eq_iff)
   next
-    case False_a: False
-    show ?thesis
-    proof (cases "sym_has_leaf b")
-      case True_b: True
-      have eq: "(\<lambda>\<omega>. strict_op bop (eval_sym_err alloc a (\<lambda>_. None)) (eval_sym_err alloc b \<omega>)) =
-                eval_sym_err alloc (SymOp bop a b)"
-        by (intro ext; simp; rule arg_cong2[where f="strict_op bop"]; rule eval_sym_err_const[OF False_a] refl)
-      from \<open>sym_op bop a b = SymOp bop a b\<close> False_a True_b eq show ?thesis
-        by (simp add: sem_sym_scalar_def)
-    next
-      case False_b: False
-      from \<open>sym_op bop a b = SymOp bop a b\<close> False_a False_b show ?thesis
-        by (simp add: sem_sym_scalar_def)
-    qed
+    case False_b: False
+    have eq: "(\<lambda>\<omega>. strict_op bop (eval_sym_err alloc a \<omega>) (eval_sym_err alloc b (\<lambda>_. None))) =
+              (\<lambda>\<omega>. strict_op bop (eval_sym_err alloc a \<omega>) (eval_sym_err alloc b \<omega>))"
+      by (intro ext; rule arg_cong2[where f="strict_op bop"]; rule refl eval_sym_err_const[OF False_b])
+    with True_a False_b show ?thesis
+      by (simp add: sem_sym_scalar_def fun_eq_iff)
+  qed
+next
+  case False_a: False
+  show ?thesis
+  proof (cases "sym_has_leaf b")
+    case True_b: True
+    have eq: "(\<lambda>\<omega>. strict_op bop (eval_sym_err alloc a (\<lambda>_. None)) (eval_sym_err alloc b \<omega>)) =
+              (\<lambda>\<omega>. strict_op bop (eval_sym_err alloc a \<omega>) (eval_sym_err alloc b \<omega>))"
+      by (intro ext; rule arg_cong2[where f="strict_op bop"]; rule eval_sym_err_const[OF False_a] refl)
+    with False_a True_b show ?thesis
+      by (simp add: sem_sym_scalar_def fun_eq_iff)
+  next
+    case False_b: False
+    with False_a show ?thesis
+      by (simp add: sem_sym_scalar_def)
   qed
 qed
 
@@ -1136,30 +1219,6 @@ proof -
     show "wf_val v \<and> reads_only_val (dom (table_of_laws L laws)) v" by simp
   qed
   with assms(1) fin show ?thesis unfolding wf_state_def by simp
-qed
-
-lemma sym_has_leaf_op[simp]:
-  "sym_has_leaf (sym_op bop a b) \<longleftrightarrow> (sym_has_leaf a \<or> sym_has_leaf b)"
-proof (cases "\<exists>x y. a = SymRat x \<and> b = SymRat y")
-  case True
-  then obtain x y where "a = SymRat x" "b = SymRat y" by blast
-  then show ?thesis by (cases bop) simp_all
-next
-  case False
-  then have "sym_op bop a b = SymOp bop a b" by (cases a) (cases b; cases bop; simp)+
-  then show ?thesis by simp
-qed
-
-lemma sym_leaves_op:
-  "sym_leaves (sym_op bop a b) \<subseteq> sym_leaves a \<union> sym_leaves b"
-proof (cases "\<exists>x y. a = SymRat x \<and> b = SymRat y")
-  case True
-  then obtain x y where "a = SymRat x" "b = SymRat y" by blast
-  then show ?thesis by (cases bop) simp_all
-next
-  case False
-  then have "sym_op bop a b = SymOp bop a b" by (cases a) (cases b; cases bop; simp)+
-  then show ?thesis by simp
 qed
 
 lemma sym_scalar_has_type_op:
