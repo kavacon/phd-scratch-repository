@@ -80,54 +80,21 @@ next
     by blast
   from ev1 ev2 op_v show ?case
     by (intro exI, rule E_Op)
+next
+  case (T_Dist_Indep \<Gamma> e)
+  from T_Dist_Indep.IH[OF T_Dist_Indep.prems]
+  obtain v \<Sigma>1 where ev: "eval_e \<eta> \<Sigma> e v \<Sigma>1"
+    by blast
+  from T5_expr_pres[OF T_Dist_Indep.hyps T_Dist_Indep.prems ev]
+  have vty: "val_has_type \<Sigma>1 v (TScalar TDist)" by simp
+  from T1_dist[OF vty] obtain X where "v = VScalar (SRV X)" by blast
+  with ev have "eval_e \<eta> \<Sigma> (EDistIndep e) (VScalar (SRV (proj_inst (fresh_inst \<Sigma>1))))
+    (\<Sigma>1(fresh_inst \<Sigma>1 \<mapsto> out_law \<Sigma>1 (SRV X)))"
+    by (intro E_Dist_Indep[OF _ refl]) simp
+  then show ?case by blast
 qed
 
 section \<open>P3: Statement Progress\<close>
-
-lemma eval_vec_assign_progress:
-  assumes "list_all2 (\<lambda>e \<alpha>. has_type_e \<Gamma> e (TScalar \<alpha>)) es \<alpha>s"
-    "state_agrees \<eta> \<Sigma> \<Gamma>"
-  shows "\<exists>as \<Sigma>'. eval_vec_assign \<eta> \<Sigma> es as \<Sigma>'"
-  using assms
-proof (induction arbitrary: \<Sigma> rule: list_all2_induct)
-  case Nil
-  show ?case
-    by (intro exI, rule EVA_Nil)
-next
-  case (Cons e es \<alpha> \<alpha>s)
-  from P2_expr_progress[OF Cons.hyps(1) Cons.prems]
-  obtain v \<Sigma>1 where ev_e: "eval_e \<eta> \<Sigma> e v \<Sigma>1"
-    by blast
-  from T5_expr_pres[OF Cons.hyps(1) Cons.prems ev_e]
-  have vty: "val_has_type \<Sigma>1 v (TScalar \<alpha>)" and ag1: "state_agrees \<eta> \<Sigma>1 \<Gamma>"
-    by simp_all
-  from vty obtain a where v_eq: "v = VScalar a"
-    by (cases v) simp_all
-  obtain a' \<Sigma>2 where commit_eq: "commit_assign_scalar e \<Sigma>1 a = (a', \<Sigma>2)"
-    by (cases "commit_assign_scalar e \<Sigma>1 a") blast
-  have ag2: "state_agrees \<eta> \<Sigma>2 \<Gamma>"
-  proof (cases "is_var_or_dist e")
-    case True
-    with commit_eq ag1 show ?thesis
-      by (simp add: commit_assign_scalar_def)
-  next
-    case False
-    with commit_eq have rep: "reprep_scalar \<Sigma>1 a = (a', \<Sigma>2)"
-      by (simp add: commit_assign_scalar_def)
-    from ag1 have wf1: "wf_table \<Sigma>1"
-      by (simp add: state_agrees_def)
-    from T4_reprep_scalar[OF wf1 _ rep] vty v_eq
-    have "wf_table \<Sigma>2" and "\<Sigma>1 \<sqsubseteq> \<Sigma>2"
-      by simp_all
-    from T2_agrees[OF this ag1] show ?thesis .
-  qed
-  from Cons.IH[OF ag2] obtain as \<Sigma>' where ev_es: "eval_vec_assign \<eta> \<Sigma>2 es as \<Sigma>'"
-    by blast
-  from ev_e v_eq have ev_e': "eval_e \<eta> \<Sigma> e (VScalar a) \<Sigma>1"
-    by simp
-  from EVA_Cons[OF ev_e' commit_eq ev_es] show ?case
-    by blast
-qed
 
 lemma P3_stmt_progress:
   assumes "has_type_s \<Gamma> s \<Gamma>'" "state_agrees \<eta> \<Sigma> \<Gamma>"
@@ -158,81 +125,11 @@ next
     by blast
 next
   case (T_Assign e \<tau> x)
-  from T_Assign(3) show ?thesis
-  proof (cases rule: has_type_e.cases)
-    case (T_Real n)
-    have ev: "eval_e \<eta> \<Sigma> (EReal n) (VScalar (SReal (Some n))) \<Sigma>"
-      by (rule E_Real)
-    from S_Assign_Keep[OF ev] T_Assign(1) T_Real(1) show ?thesis
-      by auto
-  next
-    case (T_Var y)
-    from P2_expr_progress[OF T_Assign(3) assms(2)]
-    obtain v \<Sigma>1 where ev: "eval_e \<eta> \<Sigma> e v \<Sigma>1"
-      by blast
-    from S_Assign_Keep[OF ev] T_Assign(1) T_Var(1) show ?thesis
-      by auto
-  next
-    case (T_Dist \<nu>)
-    from P2_expr_progress[OF T_Assign(3) assms(2)]
-    obtain v \<Sigma>1 where ev: "eval_e \<eta> \<Sigma> e v \<Sigma>1"
-      by blast
-    from S_Assign_Keep[OF ev] T_Assign(1) T_Dist(1) show ?thesis
-      by auto
-  next
-    case (T_Vector es \<alpha>s)
-    from eval_vec_assign_progress[OF T_Vector(4) assms(2)]
-    obtain as \<Sigma>' where ev_vec: "eval_vec_assign \<eta> \<Sigma> es as \<Sigma>'"
-      by blast
-    from S_Assign_Vector[OF T_Vector(3) ev_vec] T_Assign(1) T_Vector(1) show ?thesis
-      by blast
-  next
-    case (T_Op e1 \<tau>1 e2 \<tau>2 bop)
-    from P2_expr_progress[OF T_Op(2) assms(2)]
-    obtain w \<Sigma>1 where ev1: "eval_e \<eta> \<Sigma> e1 w \<Sigma>1"
-      by blast
-    from T5_expr_pres[OF T_Op(2) assms(2) ev1]
-    have w_ty: "val_has_type \<Sigma>1 w \<tau>1" and ag1: "state_agrees \<eta> \<Sigma>1 \<Gamma>"
-      by simp_all
-    from P2_expr_progress[OF T_Op(3) ag1]
-    obtain u \<Sigma>0 where ev2: "eval_e \<eta> \<Sigma>1 e2 u \<Sigma>0"
-      by blast
-    from T5_expr_pres[OF T_Op(3) ag1 ev2]
-    have ext10: "\<Sigma>1 \<sqsubseteq> \<Sigma>0" and u_ty: "val_has_type \<Sigma>0 u \<tau>2"
-      by simp_all
-    from T2_val[OF ext10 w_ty] have w_ty0: "val_has_type \<Sigma>0 w \<tau>1" .
-    from P1_op_progress[OF w_ty0 u_ty T_Op(4)]
-    obtain v where op_v: "op_val w bop u = Some v"
-      by blast
-    show ?thesis
-    proof (cases v)
-      case (VScalar a)
-      show ?thesis
-      proof (cases a)
-        case (SReal r)
-        from op_v VScalar SReal have op_r: "op_val w bop u = Some (VScalar (SReal r))"
-          by simp
-        from E_Op[OF ev1 ev2 op_r] have ev: "eval_e \<eta> \<Sigma> (EOp bop e1 e2) (VScalar (SReal r)) \<Sigma>0" .
-        from S_Assign_Keep[OF ev] T_Assign(1) T_Op(1) show ?thesis
-          by auto
-      next
-        case (SRV X)
-        from op_v VScalar SRV have op_X: "op_val w bop u = Some (VScalar (SRV X))"
-          by simp
-        from E_Op[OF ev1 ev2 op_X] have ev: "eval_e \<eta> \<Sigma> (EOp bop e1 e2) (VScalar (SRV X)) \<Sigma>0" .
-        from S_Assign_Computed_Scalar[OF _ _ ev refl] T_Assign(1) T_Op(1) show ?thesis
-          by auto
-      qed
-    next
-      case (VVec cs)
-      from op_v VVec have vops: "vec_op_scalars w bop u = Some cs"
-        by (simp add: op_val_VVec_iff)
-      obtain cs' \<Sigma>' where rep: "reprep_vec \<Sigma>0 cs = (cs', \<Sigma>')"
-        by (cases "reprep_vec \<Sigma>0 cs") blast
-      from S_Assign_Computed_Vector[OF ev1 ev2 vops rep] T_Assign(1) T_Op(1) show ?thesis
-        by blast
-    qed
-  qed
+  from P2_expr_progress[OF T_Assign(3) assms(2)]
+  obtain v \<Sigma>1 where ev: "eval_e \<eta> \<Sigma> e v \<Sigma>1"
+    by blast
+  from S_Assign[OF ev] T_Assign(1) show ?thesis
+    by blast
 qed
 
 section \<open>P4: Program Totality\<close>
