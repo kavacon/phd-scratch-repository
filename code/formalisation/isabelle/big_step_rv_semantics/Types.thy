@@ -68,6 +68,8 @@ inductive has_type_e :: "ty_env \<Rightarrow> expr \<Rightarrow> ty \<Rightarrow
     has_type_e \<Gamma> (EVec es) (TVec \<alpha>s)"
 | T_Op: "has_type_e \<Gamma> e1 \<tau>1 \<Longrightarrow> has_type_e \<Gamma> e2 \<tau>2 \<Longrightarrow> T_op bop \<tau>1 \<tau>2 = Some \<tau> \<Longrightarrow>
     has_type_e \<Gamma> (EOp bop e1 e2) \<tau>"
+| T_Dist_Indep: "has_type_e \<Gamma> e (TScalar TDist) \<Longrightarrow>
+    has_type_e \<Gamma> (EDistIndep e) (TScalar TDist)"
 
 inductive has_type_s :: "ty_env \<Rightarrow> stmt \<Rightarrow> ty_env \<Rightarrow> bool" where
   T_Assign: "has_type_e \<Gamma> e \<tau> \<Longrightarrow> has_type_s \<Gamma> (SAssign x e) (\<Gamma>(x \<mapsto> \<tau>))"

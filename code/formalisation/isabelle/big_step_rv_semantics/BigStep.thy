@@ -54,56 +54,6 @@ fun op_val :: "val \<Rightarrow> binop \<Rightarrow> val \<Rightarrow> val optio
      else None)"
 | "op_val _ _ _ = None"
 
-section \<open>Re-preparation and Vector Operation Component Helpers (Option A)\<close>
-
-fun reprep_scalar :: "law_table \<Rightarrow> scalar_val \<Rightarrow> scalar_val \<times> law_table" where
-  "reprep_scalar \<Sigma> (SReal r) = (SReal r, \<Sigma>)"
-| "reprep_scalar \<Sigma> (SRV X) =
-    (let s = fresh_inst \<Sigma> in (SRV (proj_inst s), \<Sigma>(s \<mapsto> out_law \<Sigma> (SRV X))))"
-
-definition commit_assign_scalar ::
-  "expr \<Rightarrow> law_table \<Rightarrow> scalar_val \<Rightarrow> scalar_val \<times> law_table" where
-  "commit_assign_scalar e \<Sigma> a =
-    (if is_var_or_dist e then (a, \<Sigma>) else reprep_scalar \<Sigma> a)"
-
-fun reprep_vec :: "law_table \<Rightarrow> scalar_val list \<Rightarrow> scalar_val list \<times> law_table" where
-  "reprep_vec \<Sigma> [] = ([], \<Sigma>)"
-| "reprep_vec \<Sigma> (c # cs) =
-    (let (c', \<Sigma>1) = reprep_scalar \<Sigma> c;
-         (cs', \<Sigma>2) = reprep_vec \<Sigma>1 cs
-     in (c' # cs', \<Sigma>2))"
-
-fun vec_op_scalars :: "val \<Rightarrow> binop \<Rightarrow> val \<Rightarrow> scalar_val list option" where
-  "vec_op_scalars (VVec vs) Add (VVec ws) =
-    (if vs \<noteq> [] \<and> length vs = length ws
-     then Some (map2 (\<lambda>v w. op_scalar v Add w) vs ws)
-     else None)"
-| "vec_op_scalars (VVec vs) Sub (VVec ws) =
-    (if vs \<noteq> [] \<and> length vs = length ws
-     then Some (map2 (\<lambda>v w. op_scalar v Sub w) vs ws)
-     else None)"
-| "vec_op_scalars (VVec vs) Mul (VScalar c) =
-    (if vs \<noteq> [] then Some (map (\<lambda>v. op_scalar v Mul c) vs) else None)"
-| "vec_op_scalars (VScalar c) Mul (VVec vs) =
-    (if vs \<noteq> [] then Some (map (\<lambda>v. op_scalar c Mul v) vs) else None)"
-| "vec_op_scalars (VVec vs) Div (VScalar c) =
-    (if vs \<noteq> [] then Some (map (\<lambda>v. op_scalar v Div c) vs) else None)"
-| "vec_op_scalars _ _ _ = None"
-
-lemma strict_op_Mul_comm: "strict_op Mul x y = strict_op Mul y x"
-  by (cases x; cases y) simp_all
-
-lemma op_scalar_Mul_comm: "op_scalar a Mul b = op_scalar b Mul a"
-  by (cases a; cases b) (auto simp: strict_op_Mul_comm)
-
-lemma vec_op_scalars_eq_op_val:
-  "vec_op_scalars w bop u = Some cs \<Longrightarrow> op_val w bop u = Some (VVec cs)"
-  by (cases w; cases bop; cases u) (auto simp: op_scalar_Mul_comm split: if_splits)
-
-lemma op_val_VVec_iff:
-  "op_val w bop u = Some (VVec cs) \<longleftrightarrow> vec_op_scalars w bop u = Some cs"
-  by (cases w; cases bop; cases u) (auto simp: op_scalar_Mul_comm split: if_splits)
-
 section \<open>Big-Step Operational Semantics\<close>
 
 inductive eval_e :: "val_env \<Rightarrow> law_table \<Rightarrow> expr \<Rightarrow> val \<Rightarrow> law_table \<Rightarrow> bool"
@@ -116,33 +66,15 @@ inductive eval_e :: "val_env \<Rightarrow> law_table \<Rightarrow> expr \<Righta
     eval_e \<eta> \<Sigma> (EOp bop e1 e2) v \<Sigma>2"
 | E_Vector: "es \<noteq> [] \<Longrightarrow> eval_e_list \<eta> \<Sigma> es as \<Sigma>' \<Longrightarrow>
     eval_e \<eta> \<Sigma> (EVec es) (VVec as) \<Sigma>'"
+| E_Dist_Indep: "eval_e \<eta> \<Sigma> e (VScalar (SRV X)) \<Sigma>1 \<Longrightarrow> s = fresh_inst \<Sigma>1 \<Longrightarrow>
+    eval_e \<eta> \<Sigma> (EDistIndep e) (VScalar (SRV (proj_inst s))) (\<Sigma>1(s \<mapsto> out_law \<Sigma>1 (SRV X)))"
 | E_List_Nil: "eval_e_list \<eta> \<Sigma> [] [] \<Sigma>"
 | E_List_Cons: "eval_e \<eta> \<Sigma> e (VScalar a) \<Sigma>1 \<Longrightarrow> eval_e_list \<eta> \<Sigma>1 es as \<Sigma>' \<Longrightarrow>
     eval_e_list \<eta> \<Sigma> (e # es) (a # as) \<Sigma>'"
 
-inductive eval_vec_assign ::
-  "val_env \<Rightarrow> law_table \<Rightarrow> expr list \<Rightarrow> scalar_val list \<Rightarrow> law_table \<Rightarrow> bool" where
-  EVA_Nil: "eval_vec_assign \<eta> \<Sigma> [] [] \<Sigma>"
-| EVA_Cons: "eval_e \<eta> \<Sigma> e (VScalar a) \<Sigma>1 \<Longrightarrow> commit_assign_scalar e \<Sigma>1 a = (a', \<Sigma>2) \<Longrightarrow>
-    eval_vec_assign \<eta> \<Sigma>2 es as \<Sigma>' \<Longrightarrow>
-    eval_vec_assign \<eta> \<Sigma> (e # es) (a' # as) \<Sigma>'"
-
 inductive eval_s :: "val_env \<Rightarrow> law_table \<Rightarrow> stmt \<Rightarrow> val_env \<Rightarrow> law_table \<Rightarrow> bool" where
-  S_Assign_Keep: "eval_e \<eta> \<Sigma> e v \<Sigma>1 \<Longrightarrow> (is_var_or_dist e \<or> is_real_val v) \<Longrightarrow>
+  S_Assign: "eval_e \<eta> \<Sigma> e v \<Sigma>1 \<Longrightarrow>
     eval_s \<eta> \<Sigma> (SAssign x e) (\<eta>(x \<mapsto> v)) \<Sigma>1"
-| S_Assign_Computed_Scalar:
-    "\<not> is_var_or_dist e \<Longrightarrow> \<not> is_vec_expr e \<Longrightarrow>
-     eval_e \<eta> \<Sigma> e (VScalar (SRV X)) \<Sigma>1 \<Longrightarrow>
-     s = fresh_inst \<Sigma>1 \<Longrightarrow>
-     eval_s \<eta> \<Sigma> (SAssign x e)
-       (\<eta>(x \<mapsto> VScalar (SRV (proj_inst s)))) (\<Sigma>1(s \<mapsto> out_law \<Sigma>1 (SRV X)))"
-| S_Assign_Vector:
-    "es \<noteq> [] \<Longrightarrow> eval_vec_assign \<eta> \<Sigma> es as \<Sigma>' \<Longrightarrow>
-     eval_s \<eta> \<Sigma> (SAssign x (EVec es)) (\<eta>(x \<mapsto> VVec as)) \<Sigma>'"
-| S_Assign_Computed_Vector:
-    "eval_e \<eta> \<Sigma> e1 w \<Sigma>1 \<Longrightarrow> eval_e \<eta> \<Sigma>1 e2 u \<Sigma>0 \<Longrightarrow>
-     vec_op_scalars w bop u = Some cs \<Longrightarrow> reprep_vec \<Sigma>0 cs = (cs', \<Sigma>') \<Longrightarrow>
-     eval_s \<eta> \<Sigma> (SAssign x (EOp bop e1 e2)) (\<eta>(x \<mapsto> VVec cs')) \<Sigma>'"
 | S_Update:
     "\<eta> x = Some a \<Longrightarrow> eval_e \<eta> \<Sigma> e b \<Sigma>1 \<Longrightarrow> op_val a bop b = Some u \<Longrightarrow>
      eval_s \<eta> \<Sigma> (SUpdate x bop e) (\<eta>(x \<mapsto> u)) \<Sigma>1"

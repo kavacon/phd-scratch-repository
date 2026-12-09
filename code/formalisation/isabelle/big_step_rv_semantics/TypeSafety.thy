@@ -56,6 +56,21 @@ next
     with E_Vector.IH show "VVec as = v2 \<and> \<Sigma>' = \<Sigma>2" by blast
   qed
 next
+  case (E_Dist_Indep \<eta> \<Sigma> e X \<Sigma>1 s)
+  show ?case
+  proof (intro allI impI)
+    fix v2 \<Sigma>2 assume "eval_e \<eta> \<Sigma> (EDistIndep e) v2 \<Sigma>2"
+    then obtain X2 \<Sigma>1' s2 where
+      ev': "eval_e \<eta> \<Sigma> e (VScalar (SRV X2)) \<Sigma>1'" and
+      s2_eq: "s2 = fresh_inst \<Sigma>1'" and
+      v2_eq: "v2 = VScalar (SRV (proj_inst s2))" and
+      \<Sigma>2_eq: "\<Sigma>2 = \<Sigma>1'(s2 \<mapsto> out_law \<Sigma>1' (SRV X2))"
+      by (cases rule: eval_e.cases) auto
+    from E_Dist_Indep.IH ev' have "X = X2" "\<Sigma>1 = \<Sigma>1'" by auto
+    with E_Dist_Indep.hyps(2) s2_eq v2_eq \<Sigma>2_eq
+    show "VScalar (SRV (proj_inst s)) = v2 \<and> \<Sigma>1(s \<mapsto> out_law \<Sigma>1 (SRV X)) = \<Sigma>2" by simp
+  qed
+next
   case (E_List_Nil \<eta> \<Sigma>)
   show ?case
   proof (intro allI impI)
@@ -84,141 +99,18 @@ lemma eval_e_det:
   shows "v1 = v2 \<and> \<Sigma>1 = \<Sigma>2"
   using eval_e_and_list_det(1)[OF assms(1)] assms(2) by blast
 
-lemma eval_vec_assign_det:
-  assumes "eval_vec_assign \<eta> \<Sigma> es as1 \<Sigma>1" "eval_vec_assign \<eta> \<Sigma> es as2 \<Sigma>2"
-  shows "as1 = as2 \<and> \<Sigma>1 = \<Sigma>2"
-  using assms
-proof (induction arbitrary: as2 \<Sigma>2 rule: eval_vec_assign.induct)
-  case (EVA_Nil \<eta> \<Sigma>)
-  from EVA_Nil.prems show ?case
-    by (cases rule: eval_vec_assign.cases) simp_all
-next
-  case (EVA_Cons \<eta> \<Sigma> e a \<Sigma>1 a' \<Sigma>mid es as \<Sigma>')
-  from EVA_Cons.prems obtain b \<Sigma>1' b' \<Sigma>mid' bs where
-    as2_eq: "as2 = b' # bs" and
-    ev_e': "eval_e \<eta> \<Sigma> e (VScalar b) \<Sigma>1'" and
-    com': "commit_assign_scalar e \<Sigma>1' b = (b', \<Sigma>mid')" and
-    ev_es': "eval_vec_assign \<eta> \<Sigma>mid' es bs \<Sigma>2"
-    by (cases rule: eval_vec_assign.cases) auto
-  from eval_e_det[OF EVA_Cons.hyps(1) ev_e'] have eq1: "a = b" "\<Sigma>1 = \<Sigma>1'" by simp_all
-  from EVA_Cons.hyps(2) com' eq1 have eq2: "a' = b'" "\<Sigma>mid = \<Sigma>mid'" by simp_all
-  from EVA_Cons.IH[of bs \<Sigma>2] ev_es' eq2(2) have "as = bs \<and> \<Sigma>' = \<Sigma>2" by simp
-  with as2_eq eq2(1) show ?case by simp
-qed
-
 lemma eval_s_det:
   assumes "eval_s \<eta> \<Sigma> s \<eta>1 \<Sigma>1" "eval_s \<eta> \<Sigma> s \<eta>2 \<Sigma>2"
   shows "\<eta>1 = \<eta>2 \<and> \<Sigma>1 = \<Sigma>2"
   using assms(1)
 proof (cases rule: eval_s.cases)
-  case (S_Assign_Keep e v x)
+  case (S_Assign e v x)
   from assms(2) \<open>s = SAssign x e\<close> have "eval_s \<eta> \<Sigma> (SAssign x e) \<eta>2 \<Sigma>2" by simp
   then show ?thesis
   proof (cases rule: eval_s.cases)
-    case (S_Assign_Keep v2)
+    case (S_Assign v2)
     from eval_e_det[OF \<open>eval_e \<eta> \<Sigma> e v \<Sigma>1\<close> \<open>eval_e \<eta> \<Sigma> e v2 \<Sigma>2\<close>]
       \<open>\<eta>1 = \<eta>(x \<mapsto> v)\<close> \<open>\<eta>2 = \<eta>(x \<mapsto> v2)\<close>
-    show ?thesis by simp
-  next
-    case (S_Assign_Computed_Scalar X \<Sigma>1' s')
-    from eval_e_det[OF \<open>eval_e \<eta> \<Sigma> e v \<Sigma>1\<close> \<open>eval_e \<eta> \<Sigma> e (VScalar (SRV X)) \<Sigma>1'\<close>]
-      \<open>is_var_or_dist e \<or> is_real_val v\<close> \<open>\<not> is_var_or_dist e\<close>
-    show ?thesis by simp
-  next
-    case (S_Assign_Vector es as)
-    from \<open>eval_e \<eta> \<Sigma> e v \<Sigma>1\<close> \<open>e = EVec es\<close> have "eval_e \<eta> \<Sigma> (EVec es) v \<Sigma>1" by simp
-    then obtain vs where "v = VVec vs"
-      by (cases rule: eval_e.cases) auto
-    with \<open>is_var_or_dist e \<or> is_real_val v\<close> \<open>e = EVec es\<close>
-    show ?thesis by simp
-  next
-    case (S_Assign_Computed_Vector e1 w \<Sigma>a e2 u \<Sigma>0 bop cs cs')
-    have ev_vec: "eval_e \<eta> \<Sigma> (EOp bop e1 e2) (VVec cs) \<Sigma>0"
-      by (rule E_Op[OF \<open>eval_e \<eta> \<Sigma> e1 w \<Sigma>a\<close> \<open>eval_e \<eta> \<Sigma>a e2 u \<Sigma>0\<close>
-          vec_op_scalars_eq_op_val[OF \<open>vec_op_scalars w bop u = Some cs\<close>]])
-    from \<open>eval_e \<eta> \<Sigma> e v \<Sigma>1\<close> \<open>e = EOp bop e1 e2\<close> have "eval_e \<eta> \<Sigma> (EOp bop e1 e2) v \<Sigma>1" by simp
-    from eval_e_det[OF this ev_vec] \<open>is_var_or_dist e \<or> is_real_val v\<close> \<open>e = EOp bop e1 e2\<close>
-    show ?thesis by simp
-  qed
-next
-  case (S_Assign_Computed_Scalar e X \<Sigma>a sa x)
-  from assms(2) \<open>s = SAssign x e\<close> have "eval_s \<eta> \<Sigma> (SAssign x e) \<eta>2 \<Sigma>2" by simp
-  then show ?thesis
-  proof (cases rule: eval_s.cases)
-    case (S_Assign_Keep v2)
-    from eval_e_det[OF \<open>eval_e \<eta> \<Sigma> e (VScalar (SRV X)) \<Sigma>a\<close> \<open>eval_e \<eta> \<Sigma> e v2 \<Sigma>2\<close>]
-      \<open>\<not> is_var_or_dist e\<close> \<open>is_var_or_dist e \<or> is_real_val v2\<close>
-    show ?thesis by auto
-  next
-    case (S_Assign_Computed_Scalar X2 \<Sigma>b sb)
-    from eval_e_det[OF \<open>eval_e \<eta> \<Sigma> e (VScalar (SRV X)) \<Sigma>a\<close> \<open>eval_e \<eta> \<Sigma> e (VScalar (SRV X2)) \<Sigma>b\<close>]
-    have "X = X2" "\<Sigma>a = \<Sigma>b" by simp_all
-    with \<open>\<eta>1 = \<eta>(x \<mapsto> VScalar (SRV (proj_inst sa)))\<close>
-      \<open>\<Sigma>1 = \<Sigma>a(sa \<mapsto> out_law \<Sigma>a (SRV X))\<close> \<open>sa = fresh_inst \<Sigma>a\<close>
-      \<open>\<eta>2 = \<eta>(x \<mapsto> VScalar (SRV (proj_inst sb)))\<close>
-      \<open>\<Sigma>2 = \<Sigma>b(sb \<mapsto> out_law \<Sigma>b (SRV X2))\<close> \<open>sb = fresh_inst \<Sigma>b\<close>
-    show ?thesis by simp
-  next
-    case (S_Assign_Vector es as)
-    from \<open>e = EVec es\<close> \<open>\<not> is_vec_expr e\<close> show ?thesis by simp
-  next
-    case (S_Assign_Computed_Vector e1 w \<Sigma>w e2 u \<Sigma>0 bop cs cs')
-    have ev_vec: "eval_e \<eta> \<Sigma> (EOp bop e1 e2) (VVec cs) \<Sigma>0"
-      by (rule E_Op[OF \<open>eval_e \<eta> \<Sigma> e1 w \<Sigma>w\<close> \<open>eval_e \<eta> \<Sigma>w e2 u \<Sigma>0\<close>
-          vec_op_scalars_eq_op_val[OF \<open>vec_op_scalars w bop u = Some cs\<close>]])
-    from \<open>eval_e \<eta> \<Sigma> e (VScalar (SRV X)) \<Sigma>a\<close> \<open>e = EOp bop e1 e2\<close>
-    have "eval_e \<eta> \<Sigma> (EOp bop e1 e2) (VScalar (SRV X)) \<Sigma>a" by simp
-    from eval_e_det[OF this ev_vec] show ?thesis by simp
-  qed
-next
-  case (S_Assign_Vector es as x)
-  from assms(2) \<open>s = SAssign x (EVec es)\<close> have "eval_s \<eta> \<Sigma> (SAssign x (EVec es)) \<eta>2 \<Sigma>2" by simp
-  then show ?thesis
-  proof (cases rule: eval_s.cases)
-    case (S_Assign_Keep v2)
-    from \<open>eval_e \<eta> \<Sigma> (EVec es) v2 \<Sigma>2\<close> obtain vs where "v2 = VVec vs"
-      by (cases rule: eval_e.cases) auto
-    with \<open>is_var_or_dist (EVec es) \<or> is_real_val v2\<close> show ?thesis by simp
-  next
-    case (S_Assign_Computed_Scalar X \<Sigma>b sb)
-    from \<open>\<not> is_vec_expr (EVec es)\<close> show ?thesis by simp
-  next
-    case (S_Assign_Vector as2)
-    from eval_vec_assign_det[OF \<open>eval_vec_assign \<eta> \<Sigma> es as \<Sigma>1\<close> \<open>eval_vec_assign \<eta> \<Sigma> es as2 \<Sigma>2\<close>]
-      \<open>\<eta>1 = \<eta>(x \<mapsto> VVec as)\<close> \<open>\<eta>2 = \<eta>(x \<mapsto> VVec as2)\<close>
-    show ?thesis by simp
-  qed
-next
-  case (S_Assign_Computed_Vector e1 w \<Sigma>w e2 u \<Sigma>0 bop cs cs' x)
-  from assms(2) \<open>s = SAssign x (EOp bop e1 e2)\<close>
-  have "eval_s \<eta> \<Sigma> (SAssign x (EOp bop e1 e2)) \<eta>2 \<Sigma>2" by simp
-  then show ?thesis
-  proof (cases rule: eval_s.cases)
-    case (S_Assign_Keep v2)
-    have ev_vec: "eval_e \<eta> \<Sigma> (EOp bop e1 e2) (VVec cs) \<Sigma>0"
-      by (rule E_Op[OF \<open>eval_e \<eta> \<Sigma> e1 w \<Sigma>w\<close> \<open>eval_e \<eta> \<Sigma>w e2 u \<Sigma>0\<close>
-          vec_op_scalars_eq_op_val[OF \<open>vec_op_scalars w bop u = Some cs\<close>]])
-    from eval_e_det[OF ev_vec \<open>eval_e \<eta> \<Sigma> (EOp bop e1 e2) v2 \<Sigma>2\<close>]
-      \<open>is_var_or_dist (EOp bop e1 e2) \<or> is_real_val v2\<close>
-    show ?thesis by auto
-  next
-    case (S_Assign_Computed_Scalar X \<Sigma>b sb)
-    have ev_vec: "eval_e \<eta> \<Sigma> (EOp bop e1 e2) (VVec cs) \<Sigma>0"
-      by (rule E_Op[OF \<open>eval_e \<eta> \<Sigma> e1 w \<Sigma>w\<close> \<open>eval_e \<eta> \<Sigma>w e2 u \<Sigma>0\<close>
-          vec_op_scalars_eq_op_val[OF \<open>vec_op_scalars w bop u = Some cs\<close>]])
-    from eval_e_det[OF ev_vec \<open>eval_e \<eta> \<Sigma> (EOp bop e1 e2) (VScalar (SRV X)) \<Sigma>b\<close>]
-    show ?thesis by simp
-  next
-    case (S_Assign_Computed_Vector w2 \<Sigma>w2 u2 \<Sigma>02 cs2 cs2')
-    from eval_e_det[OF \<open>eval_e \<eta> \<Sigma> e1 w \<Sigma>w\<close> \<open>eval_e \<eta> \<Sigma> e1 w2 \<Sigma>w2\<close>]
-    have eq1: "w = w2" "\<Sigma>w = \<Sigma>w2" by simp_all
-    from eval_e_det[OF \<open>eval_e \<eta> \<Sigma>w e2 u \<Sigma>0\<close>] \<open>eval_e \<eta> \<Sigma>w2 e2 u2 \<Sigma>02\<close> eq1(2)
-    have eq2: "u = u2" "\<Sigma>0 = \<Sigma>02" by simp_all
-    from \<open>vec_op_scalars w bop u = Some cs\<close> \<open>vec_op_scalars w2 bop u2 = Some cs2\<close> eq1(1) eq2(1)
-    have eq3: "cs = cs2" by simp
-    from \<open>reprep_vec \<Sigma>0 cs = (cs', \<Sigma>1)\<close> \<open>reprep_vec \<Sigma>02 cs2 = (cs2', \<Sigma>2)\<close> eq2(2) eq3
-    have "cs' = cs2'" "\<Sigma>1 = \<Sigma>2" by simp_all
-    with \<open>\<eta>1 = \<eta>(x \<mapsto> VVec cs')\<close> \<open>\<eta>2 = \<eta>(x \<mapsto> VVec cs2')\<close>
     show ?thesis by simp
   qed
 next

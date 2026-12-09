@@ -14,6 +14,7 @@ datatype expr =
 | EDist "real measure"
 | EOp binop expr expr
 | EVec "expr list"
+| EDistIndep expr
 
 datatype stmt =
   SAssign vname expr
@@ -30,14 +31,6 @@ fun expr_names :: "expr \<Rightarrow> vname set" where
 | "expr_names (EDist _) = {}"
 | "expr_names (EOp _ e1 e2) = expr_names e1 \<union> expr_names e2"
 | "expr_names (EVec es) = (\<Union>e \<in> set es. expr_names e)"
-
-fun is_var_or_dist :: "expr \<Rightarrow> bool" where
-  "is_var_or_dist (EVar _) = True"
-| "is_var_or_dist (EDist _) = True"
-| "is_var_or_dist _ = False"
-
-fun is_vec_expr :: "expr \<Rightarrow> bool" where
-  "is_vec_expr (EVec _) = True"
-| "is_vec_expr _ = False"
+| "expr_names (EDistIndep e) = expr_names e"
 
 end

@@ -393,57 +393,6 @@ proof -
   from E1_new_inst[OF assms(1) err assms(3,4)] show ?thesis by simp
 qed
 
-lemma T4_reprep_scalar:
-  assumes "wf_table \<Sigma>" "val_has_type \<Sigma> (VScalar a) (TScalar \<alpha>)"
-    "reprep_scalar \<Sigma> a = (a', \<Sigma>')"
-  shows "wf_table \<Sigma>' \<and> \<Sigma> \<sqsubseteq> \<Sigma>' \<and> val_has_type \<Sigma>' (VScalar a') (TScalar \<alpha>)"
-  using assms(2,3)
-proof (cases a; cases \<alpha>)
-  case (SReal r)
-  case TReal
-  with SReal assms show ?thesis by auto
-next
-  case (SRV X)
-  case TDist
-  with SRV assms T4_reprep[OF assms(1), of X "fresh_inst \<Sigma>" \<Sigma>'] show ?thesis
-    by (auto simp: Let_def)
-qed simp_all
-
-lemma T4_commit_assign_scalar:
-  assumes "wf_table \<Sigma>" "scalar_has_type \<Sigma> a \<alpha>"
-    "commit_assign_scalar e \<Sigma> a = (a', \<Sigma>')"
-  shows "wf_table \<Sigma>' \<and> \<Sigma> \<sqsubseteq> \<Sigma>' \<and> scalar_has_type \<Sigma>' a' \<alpha>"
-  using assms T4_reprep_scalar[OF assms(1), of a \<alpha> a' \<Sigma>']
-  unfolding commit_assign_scalar_def by (auto split: if_splits)
-
-lemma T4_reprep_vec:
-  assumes "reprep_vec \<Sigma> cs = (cs', \<Sigma>')" "wf_table \<Sigma>"
-    "list_all2 (scalar_has_type \<Sigma>) cs \<alpha>s"
-  shows "wf_table \<Sigma>' \<and> \<Sigma> \<sqsubseteq> \<Sigma>' \<and> list_all2 (scalar_has_type \<Sigma>') cs' \<alpha>s"
-  using assms
-proof (induction cs arbitrary: \<Sigma> cs' \<Sigma>' \<alpha>s)
-  case Nil
-  then show ?case by simp
-next
-  case (Cons c cs)
-  from Cons.prems(3) obtain \<alpha> \<alpha>s' where \<alpha>s_eq: "\<alpha>s = \<alpha> # \<alpha>s'"
-    and hc: "scalar_has_type \<Sigma> c \<alpha>" and hcs: "list_all2 (scalar_has_type \<Sigma>) cs \<alpha>s'"
-    by (cases \<alpha>s) auto
-  obtain c' \<Sigma>1 where r1: "reprep_scalar \<Sigma> c = (c', \<Sigma>1)" by (cases "reprep_scalar \<Sigma> c") auto
-  obtain cs1 \<Sigma>2 where r2: "reprep_vec \<Sigma>1 cs = (cs1, \<Sigma>2)" by (cases "reprep_vec \<Sigma>1 cs") auto
-  from Cons.prems(1) r1 r2 have cs'_eq: "cs' = c' # cs1" and \<Sigma>'_eq: "\<Sigma>' = \<Sigma>2" by simp_all
-  from T4_reprep_scalar[OF Cons.prems(2) _ r1, of \<alpha>] hc
-  have wf1: "wf_table \<Sigma>1" and ext1: "\<Sigma> \<sqsubseteq> \<Sigma>1" and hc': "scalar_has_type \<Sigma>1 c' \<alpha>" by auto
-  have hcs1: "list_all2 (scalar_has_type \<Sigma>1) cs \<alpha>s'"
-    by (rule list_all2_mono[OF hcs]) (rule T2_scalar[OF ext1])
-  from Cons.IH[OF r2 wf1 hcs1]
-  have wf2: "wf_table \<Sigma>2" and ext2: "\<Sigma>1 \<sqsubseteq> \<Sigma>2"
-    and hcs2: "list_all2 (scalar_has_type \<Sigma>2) cs1 \<alpha>s'" by auto
-  from T2_scalar[OF ext2 hc'] have hc'': "scalar_has_type \<Sigma>2 c' \<alpha>" .
-  from table_ext_trans[OF ext1 ext2] wf2 hc'' hcs2 \<alpha>s_eq cs'_eq \<Sigma>'_eq
-  show ?case by simp
-qed
-
 section \<open>T5: Expression Preservation\<close>
 
 lemma T5_expr_pres_mutual:
@@ -497,6 +446,22 @@ next
   have "as \<noteq> []" by auto
   with ext las ag' \<tau>_eq show ?case by simp
 next
+  case (E_Dist_Indep \<eta> \<Sigma> e X \<Sigma>1 s)
+  from E_Dist_Indep.prems(1) have \<tau>_eq: "\<tau> = TScalar TDist"
+    and hte: "has_type_e \<Gamma> e (TScalar TDist)"
+    by (cases rule: has_type_e.cases; simp)+
+  from E_Dist_Indep.IH[OF hte E_Dist_Indep.prems(2)]
+  have ext1: "\<Sigma> \<sqsubseteq> \<Sigma>1" and vtX: "val_has_type \<Sigma>1 (VScalar (SRV X)) (TScalar TDist)"
+    and ag1: "state_agrees \<eta> \<Sigma>1 \<Gamma>" by auto
+  from ag1 have wf1: "wf_table \<Sigma>1" unfolding state_agrees_def by simp
+  from T4_reprep[OF wf1 vtX E_Dist_Indep.hyps(2) refl]
+  have wf': "wf_table (\<Sigma>1(s \<mapsto> out_law \<Sigma>1 (SRV X)))"
+    and ext2: "\<Sigma>1 \<sqsubseteq> \<Sigma>1(s \<mapsto> out_law \<Sigma>1 (SRV X))"
+    and vts: "val_has_type (\<Sigma>1(s \<mapsto> out_law \<Sigma>1 (SRV X))) (VScalar (SRV (proj_inst s))) (TScalar TDist)"
+    by auto
+  from T2_agrees[OF wf' ext2 ag1] table_ext_trans[OF ext1 ext2] vts \<tau>_eq
+  show ?case by (simp add: fun_upd_def[symmetric])
+next
   case (E_List_Nil \<eta> \<Sigma>)
   then show ?case by simp
 next
@@ -526,111 +491,18 @@ lemma state_agrees_upd:
   shows "state_agrees (\<eta>(x \<mapsto> v)) \<Sigma> (\<Gamma>(x \<mapsto> \<tau>))"
   using assms unfolding state_agrees_def by auto
 
-lemma T6_eval_vec_assign:
-  assumes "eval_vec_assign \<eta> \<Sigma> es as \<Sigma>'"
-    "list_all2 (\<lambda>e \<alpha>. has_type_e \<Gamma> e (TScalar \<alpha>)) es \<alpha>s"
-    "state_agrees \<eta> \<Sigma> \<Gamma>"
-  shows "\<Sigma> \<sqsubseteq> \<Sigma>' \<and> list_all2 (scalar_has_type \<Sigma>') as \<alpha>s \<and> state_agrees \<eta> \<Sigma>' \<Gamma>"
-  using assms
-proof (induction arbitrary: \<alpha>s rule: eval_vec_assign.induct)
-  case (EVA_Nil \<eta> \<Sigma>)
-  then show ?case by simp
-next
-  case (EVA_Cons \<eta> \<Sigma> e a \<Sigma>1 a' \<Sigma>2 es as \<Sigma>')
-  from EVA_Cons.prems(1) obtain \<alpha> \<alpha>s' where \<alpha>s_eq: "\<alpha>s = \<alpha> # \<alpha>s'"
-    and hte: "has_type_e \<Gamma> e (TScalar \<alpha>)"
-    and htes: "list_all2 (\<lambda>e \<alpha>. has_type_e \<Gamma> e (TScalar \<alpha>)) es \<alpha>s'"
-    by (cases \<alpha>s) auto
-  from T5_expr_pres[OF hte EVA_Cons.prems(2) EVA_Cons.hyps(1)]
-  have ext1: "\<Sigma> \<sqsubseteq> \<Sigma>1" and vta: "scalar_has_type \<Sigma>1 a \<alpha>" and ag1: "state_agrees \<eta> \<Sigma>1 \<Gamma>" by auto
-  from ag1 have wf1: "wf_table \<Sigma>1" unfolding state_agrees_def by simp
-  from T4_commit_assign_scalar[OF wf1 vta EVA_Cons.hyps(2)]
-  have wf2: "wf_table \<Sigma>2" and ext2: "\<Sigma>1 \<sqsubseteq> \<Sigma>2" and vta': "scalar_has_type \<Sigma>2 a' \<alpha>" by auto
-  from T2_agrees[OF wf2 ext2 ag1] have ag2: "state_agrees \<eta> \<Sigma>2 \<Gamma>" .
-  from EVA_Cons.IH[OF htes ag2]
-  have ext3: "\<Sigma>2 \<sqsubseteq> \<Sigma>'" and las: "list_all2 (scalar_has_type \<Sigma>') as \<alpha>s'"
-    and ag': "state_agrees \<eta> \<Sigma>' \<Gamma>" by auto
-  from T2_scalar[OF ext3 vta'] have vta'': "scalar_has_type \<Sigma>' a' \<alpha>" .
-  from table_ext_trans[OF table_ext_trans[OF ext1 ext2] ext3] vta'' las ag' \<alpha>s_eq
-  show ?case by simp
-qed
-
 lemma T6_stmt_pres:
   assumes "has_type_s \<Gamma> s \<Gamma>'" "state_agrees \<eta> \<Sigma> \<Gamma>" "eval_s \<eta> \<Sigma> s \<eta>' \<Sigma>'"
   shows "\<Sigma> \<sqsubseteq> \<Sigma>' \<and> state_agrees \<eta>' \<Sigma>' \<Gamma>'"
   using assms(3,1,2)
 proof (cases rule: eval_s.cases)
-  case (S_Assign_Keep e v x)
-  from assms(1) S_Assign_Keep(1) have "has_type_s \<Gamma> (SAssign x e) \<Gamma>'" by simp
+  case (S_Assign e v x)
+  from assms(1) S_Assign(1) have "has_type_s \<Gamma> (SAssign x e) \<Gamma>'" by simp
   then obtain \<tau> where hte: "has_type_e \<Gamma> e \<tau>" and \<Gamma>'_eq: "\<Gamma>' = \<Gamma>(x \<mapsto> \<tau>)"
     by (cases rule: has_type_s.cases) auto
-  from T5_expr_pres[OF hte assms(2) S_Assign_Keep(3)]
+  from T5_expr_pres[OF hte assms(2) S_Assign(3)]
   have ext: "\<Sigma> \<sqsubseteq> \<Sigma>'" and vtv: "val_has_type \<Sigma>' v \<tau>" and ag': "state_agrees \<eta> \<Sigma>' \<Gamma>" by auto
-  from state_agrees_upd[OF ag' vtv] ext S_Assign_Keep(2) \<Gamma>'_eq show ?thesis by simp
-next
-  case (S_Assign_Computed_Scalar e X \<Sigma>1 s' x)
-  from assms(1) S_Assign_Computed_Scalar(1) have "has_type_s \<Gamma> (SAssign x e) \<Gamma>'" by simp
-  then obtain \<tau> where hte: "has_type_e \<Gamma> e \<tau>" and \<Gamma>'_eq: "\<Gamma>' = \<Gamma>(x \<mapsto> \<tau>)"
-    by (cases rule: has_type_s.cases) auto
-  from T5_expr_pres[OF hte assms(2) S_Assign_Computed_Scalar(6)]
-  have ext1: "\<Sigma> \<sqsubseteq> \<Sigma>1" and vtX: "val_has_type \<Sigma>1 (VScalar (SRV X)) \<tau>"
-    and ag1: "state_agrees \<eta> \<Sigma>1 \<Gamma>" by auto
-  from T1_rv_unique[OF vtX] have \<tau>_eq: "\<tau> = TScalar TDist" .
-  from ag1 have wf1: "wf_table \<Sigma>1" unfolding state_agrees_def by simp
-  from T4_reprep[OF wf1 _ S_Assign_Computed_Scalar(7) S_Assign_Computed_Scalar(3)] vtX \<tau>_eq
-  have wf': "wf_table \<Sigma>'" and ext2: "\<Sigma>1 \<sqsubseteq> \<Sigma>'"
-    and vts: "val_has_type \<Sigma>' (VScalar (SRV (proj_inst s'))) (TScalar TDist)" by auto
-  from T2_agrees[OF wf' ext2 ag1] have ag': "state_agrees \<eta> \<Sigma>' \<Gamma>" .
-  from state_agrees_upd[OF ag' vts] table_ext_trans[OF ext1 ext2]
-    S_Assign_Computed_Scalar(2) \<Gamma>'_eq \<tau>_eq
-  show ?thesis by simp
-next
-  case (S_Assign_Vector es as x)
-  from assms(1) S_Assign_Vector(1) have "has_type_s \<Gamma> (SAssign x (EVec es)) \<Gamma>'" by simp
-  then obtain \<tau> where hte: "has_type_e \<Gamma> (EVec es) \<tau>" and \<Gamma>'_eq: "\<Gamma>' = \<Gamma>(x \<mapsto> \<tau>)"
-    by (cases rule: has_type_s.cases) auto
-  from hte obtain \<alpha>s where \<tau>_eq: "\<tau> = TVec \<alpha>s"
-    and htes: "list_all2 (\<lambda>e \<alpha>. has_type_e \<Gamma> e (TScalar \<alpha>)) es \<alpha>s"
-    by (cases rule: has_type_e.cases) auto
-  from T6_eval_vec_assign[OF S_Assign_Vector(4) htes assms(2)]
-  have ext: "\<Sigma> \<sqsubseteq> \<Sigma>'" and las: "list_all2 (scalar_has_type \<Sigma>') as \<alpha>s"
-    and ag': "state_agrees \<eta> \<Sigma>' \<Gamma>" by auto
-  from list_all2_lengthD[OF htes] list_all2_lengthD[OF las] S_Assign_Vector(3)
-  have "as \<noteq> []" by auto
-  then have vt: "val_has_type \<Sigma>' (VVec as) (TVec \<alpha>s)" using las by simp
-  from state_agrees_upd[OF ag' vt] ext S_Assign_Vector(2) \<Gamma>'_eq \<tau>_eq show ?thesis by simp
-next
-  case (S_Assign_Computed_Vector e1 w \<Sigma>1 e2 u \<Sigma>0 bop cs cs' x)
-  from assms(1) S_Assign_Computed_Vector(1)
-  have "has_type_s \<Gamma> (SAssign x (EOp bop e1 e2)) \<Gamma>'" by simp
-  then obtain \<tau> where hte: "has_type_e \<Gamma> (EOp bop e1 e2) \<tau>" and \<Gamma>'_eq: "\<Gamma>' = \<Gamma>(x \<mapsto> \<tau>)"
-    by (cases rule: has_type_s.cases) auto
-  from hte obtain \<tau>1 \<tau>2 where
-    ht1: "has_type_e \<Gamma> e1 \<tau>1" and ht2: "has_type_e \<Gamma> e2 \<tau>2" and top: "T_op bop \<tau>1 \<tau>2 = Some \<tau>"
-    by (cases rule: has_type_e.cases) auto
-  from T5_expr_pres[OF ht1 assms(2) S_Assign_Computed_Vector(3)]
-  have ext1: "\<Sigma> \<sqsubseteq> \<Sigma>1" and vtw: "val_has_type \<Sigma>1 w \<tau>1" and ag1: "state_agrees \<eta> \<Sigma>1 \<Gamma>" by auto
-  from T5_expr_pres[OF ht2 ag1 S_Assign_Computed_Vector(4)]
-  have ext2: "\<Sigma>1 \<sqsubseteq> \<Sigma>0" and vtu: "val_has_type \<Sigma>0 u \<tau>2" and ag0: "state_agrees \<eta> \<Sigma>0 \<Gamma>" by auto
-  from T2_val[OF ext2 vtw] have vtw0: "val_has_type \<Sigma>0 w \<tau>1" .
-  from vec_op_scalars_eq_op_val[OF S_Assign_Computed_Vector(5)]
-  have op_eq: "op_val w bop u = Some (VVec cs)" .
-  from T3_op_typing[OF vtw0 vtu top op_eq] have vtcs: "val_has_type \<Sigma>0 (VVec cs) \<tau>" .
-  then obtain \<alpha>s where \<tau>_eq: "\<tau> = TVec \<alpha>s" and ne_cs: "cs \<noteq> []"
-    and lcs: "list_all2 (scalar_has_type \<Sigma>0) cs \<alpha>s"
-    by (cases \<tau>) auto
-  from ag0 have wf0: "wf_table \<Sigma>0" unfolding state_agrees_def by simp
-  from T4_reprep_vec[OF S_Assign_Computed_Vector(6) wf0 lcs]
-  have wf': "wf_table \<Sigma>'" and ext3: "\<Sigma>0 \<sqsubseteq> \<Sigma>'"
-    and lcs': "list_all2 (scalar_has_type \<Sigma>') cs' \<alpha>s" by auto
-  from list_all2_lengthD[OF lcs] list_all2_lengthD[OF lcs'] ne_cs
-  have "cs' \<noteq> []" by auto
-  then have vtcs': "val_has_type \<Sigma>' (VVec cs') (TVec \<alpha>s)" using lcs' by simp
-  from T2_agrees[OF wf' ext3 ag0] have ag': "state_agrees \<eta> \<Sigma>' \<Gamma>" .
-  from state_agrees_upd[OF ag' vtcs']
-    table_ext_trans[OF table_ext_trans[OF ext1 ext2] ext3]
-    S_Assign_Computed_Vector(2) \<Gamma>'_eq \<tau>_eq
-  show ?thesis by simp
+  from state_agrees_upd[OF ag' vtv] ext S_Assign(2) \<Gamma>'_eq show ?thesis by simp
 next
   case (S_Update x a e b bop u)
   from assms(1) S_Update(1) have "has_type_s \<Gamma> (SUpdate x bop e) \<Gamma>'" by simp
