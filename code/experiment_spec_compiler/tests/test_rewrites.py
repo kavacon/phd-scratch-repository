@@ -17,7 +17,8 @@ _REWRITE_PROGRAMS: list[tuple[str, str]] = [
     ("rational_const_combine", "a = dist(u); return (a + 0.5) + 0.25;"),
     ("div_plus_zero", "a = dist(u); return (1 / a) + 0;"),
     ("div_zero_plus_zero", "return (1 / 0) + 0;"),
-    ("refresh_identity_independence", "a = dist(u); b = a + 0; return b - a;"),
+    ("correlated_add_zero", "a = dist(u); b = a + 0; return b - a;"),
+    ("explicit_indep_identity", "a = dist(u); b = dist(a + 0); return b - a;"),
 ]
 
 
@@ -120,9 +121,9 @@ class Stage3RewriteTest(unittest.TestCase):
         self.assertNotIn("vdist.add", c_div_zero.mlir_post)
         self.assertIn("vdist.div", c_div_zero.mlir_post)
 
-    def test_refresh_identity_preserves_independence_with_rewrites(self) -> None:
+    def test_explicit_indep_identity_preserves_independence_with_rewrites(self) -> None:
         c_indep, res_indep = self._compile_and_certify(
-            "a = dist(u); b = a + 0; return b - a;",
+            "a = dist(u); b = dist(a + 0); return b - a;",
             rewrites=True,
             record_stages=True,
         )
@@ -137,6 +138,17 @@ class Stage3RewriteTest(unittest.TestCase):
         self.assertNotIn("vdist.instance", c_indep.mlir_post)
         self.assertNotIn("vdist.add", c_indep.mlir_post)
         self.assertEqual(c_indep.mlir_post.count('vdist.dist "u"'), 2)
+
+        c_corr, res_corr = self._compile_and_certify(
+            "a = dist(u); b = a + 0; return b - a;",
+            rewrites=True,
+        )
+        self.assertTrue(res_corr.certified, res_corr.message)
+        self.assertEqual(res_corr.message, "CERTIFIED")
+        self.assertNotIn("vdist.instance", c_corr.mlir_pre)
+        self.assertNotIn("vdist.instance", c_corr.mlir_post)
+        self.assertNotIn("vdist.add", c_corr.mlir_post)
+        self.assertEqual(c_corr.mlir_post.count('vdist.dist "u"'), 1)
 
     def test_failure_erasing_rewrites_not_applied_and_rejected(self) -> None:
         # Both programs must keep failure-sensitive ops under rewrites=True and certify.

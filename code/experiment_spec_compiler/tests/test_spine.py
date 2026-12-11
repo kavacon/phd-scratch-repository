@@ -4,6 +4,14 @@ from __future__ import annotations
 
 import unittest
 
+from experiment_spec_compiler.elaborate import (
+    EDist,
+    EDistIndep,
+    EVar,
+    ElaborationError,
+    ParseError,
+    parse,
+)
 from experiment_spec_compiler.pipeline import compile_program
 from experiment_spec_compiler.validate import certify, find_validator_binary, to_sexpr
 
@@ -12,8 +20,14 @@ POSITIVE_CORPUS: list[tuple[str, str]] = [
     ("1b_negative_rational", "return -1.5;"),
     ("2_independent_dists", "a = dist(u); b = dist(u); return a - b;"),
     ("3_sharing_bare_assign", "a = dist(u); b = a; return a - b;"),
-    ("4_computed_reprep", "a = dist(u); b = a + 1; return b - a;"),
-    ("5_refresh_identity", "a = dist(u); b = a + 0; return b - a;"),
+    ("4a_correlated_computed_assign", "a = dist(u); b = a + 1; return b - a;"),
+    ("4b_explicit_indep_computed", "a = dist(u); b = dist(a + 1); return b - a;"),
+    ("4c_explicit_indep_bare", "a = dist(u); b = dist(a); return b - a;"),
+    ("4d_explicit_indep_nested", "a = dist(u); b = dist(dist(a)); return b - a;"),
+    ("4e_ref_transparent_temp", "a = dist(u); t = a + 1; return t + a;"),
+    ("4f_ref_transparent_inline", "a = dist(u); return (a + 1) + a;"),
+    ("5a_correlated_add_zero", "a = dist(u); b = a + 0; return b - a;"),
+    ("5b_explicit_indep_add_zero", "a = dist(u); b = dist(a + 0); return b - a;"),
     ("6a_update_add", "a = dist(u); b = a; a += 1; return a - b;"),
     ("6b_update_sub_mul_div", "a = dist(u); b = a; a -= 1; a *= 2; a /= 3; return a - b;"),
     (
@@ -22,8 +36,8 @@ POSITIVE_CORPUS: list[tuple[str, str]] = [
         "e = (c + d) - [1, 1]; f = (2 * e) / 2; return f * [1, 1];",
     ),
     (
-        "7b_vectors_componentwise_reprep",
-        "a = dist(u); v = [a + 1, a]; w = v + [1, 2]; return w * [1, 1];",
+        "7b_vectors_componentwise_indep",
+        "a = dist(u); v = [dist(a + 1), a]; w = v + [1, 2]; return w * [1, 1];",
     ),
     ("7c_vectors_dot_direct", "a = dist(u); b = dist(v); return [a, 1] * [b, 2];"),
     ("7d_singleton_vector", "a = dist(u); v = [a]; return v * [2];"),
@@ -77,10 +91,38 @@ class SpineCorpusTest(unittest.TestCase):
         self.assertEqual(results["2_independent_dists"][0].mlir_post.count("vdist.dist "), 2)
         self.assertEqual(results["3_sharing_bare_assign"][0].mlir_post.count("vdist.dist "), 1)
 
-        # Fixture 5: b = a + 0 keeps vdist.instance in MLIR_pre and resolves to 2 fresh dists in MLIR_post
-        self.assertIn("vdist.instance", results["5_refresh_identity"][0].mlir_pre)
-        self.assertNotIn("vdist.instance", results["5_refresh_identity"][0].mlir_post)
-        self.assertEqual(results["5_refresh_identity"][0].mlir_post.count("vdist.dist "), 2)
+        # Fixture 4a / 5a: uniform SAssign keeps correlation (1 vdist.dist "u", 0 vdist.instance)
+        for corr_name in ("4a_correlated_computed_assign", "5a_correlated_add_zero"):
+            compiled, sexpr = results[corr_name]
+            self.assertNotIn("vdist.instance", compiled.mlir_pre)
+            self.assertNotIn("vdist.instance", compiled.mlir_post)
+            self.assertNotIn("(indep ", sexpr)
+            self.assertEqual(compiled.mlir_post.count('vdist.dist "u"'), 1)
+
+        # Referential transparency: t = a + 1; return t + a; == return (a + 1) + a;
+        c_temp, _ = results["4e_ref_transparent_temp"]
+        c_inline, _ = results["4f_ref_transparent_inline"]
+        self.assertNotIn("vdist.instance", c_temp.mlir_pre)
+        self.assertEqual(c_temp.mlir_post, c_inline.mlir_post)
+        self.assertEqual(c_temp.mlir_post.count('vdist.dist "u"'), 1)
+
+        # Explicit independence via dist(...): emits vdist.instance in MLIR_pre,
+        # serialises (indep ...), and resolves to 2 independent vdist.dist "u" ops in MLIR_post
+        for indep_name in (
+            "4b_explicit_indep_computed",
+            "4c_explicit_indep_bare",
+            "4d_explicit_indep_nested",
+            "5b_explicit_indep_add_zero",
+            "7b_vectors_componentwise_indep",
+        ):
+            compiled, sexpr = results[indep_name]
+            self.assertIn("vdist.instance", compiled.mlir_pre)
+            self.assertIn("(indep ", sexpr)
+            self.assertNotIn("vdist.instance", compiled.mlir_post)
+            self.assertEqual(compiled.mlir_post.count('vdist.dist "u"'), 2)
+
+        self.assertEqual(results["4d_explicit_indep_nested"][0].mlir_pre.count("vdist.instance"), 2)
+        self.assertEqual(results["7b_vectors_componentwise_indep"][0].mlir_pre.count("vdist.instance"), 1)
 
         # Fixture 8a: division by zero is never constant-folded
         self.assertIn("vdist.div", results["8a_failure_div_zero"][0].mlir_post)
@@ -97,6 +139,25 @@ class SpineCorpusTest(unittest.TestCase):
         src = "x = 2 + 3; return x * 4;"
         c0 = results["1_pure_real_const_fold"][0]
         self.assertEqual(to_sexpr(src, c0.mlir_pre, c0.mlir_post), results["1_pure_real_const_fold"][1])
+
+    def test_dist_indep_parsing_and_typing(self) -> None:
+        prog_prim = parse("b = dist(u); return b;")
+        self.assertEqual(prog_prim.stmts[0].expr, EDist("u"))
+
+        prog_indep = parse("a = dist(u); b = dist(a); return b;")
+        self.assertEqual(prog_indep.stmts[1].expr, EDistIndep(EVar("a")))
+
+        with self.assertRaises(ParseError):
+            parse("a = dist(); return a;")
+
+        for bad_source in (
+            "a = 5; b = dist(a); return b;",
+            "return dist(5);",
+            "a = [dist(u), 1]; b = dist(a); return b;",
+        ):
+            with self.subTest(source=bad_source):
+                with self.assertRaises(ElaborationError):
+                    compile_program(bad_source)
 
     def test_positive_corpus_certify(self) -> None:
         try:

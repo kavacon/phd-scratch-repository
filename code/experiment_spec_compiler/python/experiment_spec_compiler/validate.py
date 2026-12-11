@@ -27,6 +27,7 @@ from xdsl.traits import IsTerminator
 
 from experiment_spec_compiler.elaborate import (
     EDist,
+    EDistIndep,
     EOp,
     EReal,
     EVar,
@@ -222,6 +223,8 @@ def _expr_sexpr(expr: Expr) -> str:
         return f"(var {_q(expr.name)})"
     if isinstance(expr, EDist):
         return f"(dist {_q(expr.law)})"
+    if isinstance(expr, EDistIndep):
+        return f"(indep {_expr_sexpr(expr.expr)})"
     if isinstance(expr, EOp):
         return f"(op {expr.op} {_expr_sexpr(expr.lhs)} {_expr_sexpr(expr.rhs)})"
     if isinstance(expr, EVec):
