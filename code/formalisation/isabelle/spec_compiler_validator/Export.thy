@@ -19,6 +19,9 @@ definition mk_ae_var :: "String.literal \<Rightarrow> ast_expr" where
 definition mk_ae_dist :: "String.literal \<Rightarrow> ast_expr" where
   "mk_ae_dist k = AEDist (String.explode k)"
 
+definition mk_ae_dist_indep :: "ast_expr \<Rightarrow> ast_expr" where
+  "mk_ae_dist_indep e = ADistIndep e"
+
 definition mk_ae_op :: "binop \<Rightarrow> ast_expr \<Rightarrow> ast_expr \<Rightarrow> ast_expr" where
   "mk_ae_op bop e1 e2 = AEOp bop e1 e2"
 
@@ -76,12 +79,12 @@ definition check_prog_eq_lit :: "ast_prog \<Rightarrow> ir_prog \<Rightarrow> ir
 export_code
   check_prog_eq check_prog_eq_result check_prog_eq_lit
   mk_rat mk_nat
-  mk_ae_real mk_ae_var mk_ae_dist mk_ae_op mk_ae_vec
+  mk_ae_real mk_ae_var mk_ae_dist mk_ae_dist_indep mk_ae_op mk_ae_vec
   mk_as_assign mk_as_update mk_as_expr mk_aprog
   mk_ir_alloca mk_ir_store mk_ir_load mk_ir_const mk_ir_dist
   mk_ir_op mk_ir_dot mk_ir_vec mk_ir_extract mk_ir_instance mk_ir_prog
   Add Sub Mul Div TReal TDist TScalar TVec
-  AEReal AEVar AEDist AEOp AEVec
+  AEReal AEVar AEDist ADistIndep AEOp AEVec
   ASAssign ASUpdate ASExpr AProg
   IRAlloca IRStore IRLoad IRConst IRDist IROp IRDot IRVec IRExtract IRInstance IRProg
   in SML module_name SpecValidator file_prefix "spec_validator"

@@ -8,6 +8,7 @@ datatype ast_expr =
   AEReal rat
 | AEVar vname
 | AEDist string
+| ADistIndep ast_expr
 | AEOp binop ast_expr ast_expr
 | AEVec "ast_expr list"
 
@@ -28,6 +29,7 @@ fun interp_expr :: "law_env \<Rightarrow> ast_expr \<Rightarrow> expr" where
   "interp_expr _ (AEReal r) = EReal (of_rat r)"
 | "interp_expr _ (AEVar x) = EVar x"
 | "interp_expr L (AEDist k) = EDist (L k)"
+| "interp_expr L (ADistIndep e) = EDistIndep (interp_expr L e)"
 | "interp_expr L (AEOp bop e1 e2) = EOp bop (interp_expr L e1) (interp_expr L e2)"
 | "interp_expr L (AEVec es) = EVec (map (interp_expr L) es)"
 
@@ -162,7 +164,7 @@ definition denote_ir_op :: "law_env \<Rightarrow> ir_state \<Rightarrow> ir_op \
         then (case ssa src of
                 Some (VScalar a) \<Rightarrow>
                   if scalar_has_type \<Sigma> a TDist
-                  then let (a', \<Sigma>') = reprep_scalar \<Sigma> a in
+                  then let (a', \<Sigma>') = fresh_scalar_inst \<Sigma> a in
                        Some (ssa(dst \<mapsto> VScalar a'), slots, \<Sigma>')
                   else None
               | _ \<Rightarrow> None)

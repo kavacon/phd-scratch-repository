@@ -174,6 +174,8 @@ fun parseAstExpr (SList [Sym "real", r]) =
       SpecValidator.mk_ae_var v
   | parseAstExpr (SList [Sym "dist", Str k]) =
       SpecValidator.mk_ae_dist k
+  | parseAstExpr (SList [Sym "indep", e]) =
+      SpecValidator.mk_ae_dist_indep (parseAstExpr e)
   | parseAstExpr (SList [Sym "op", bop, e1, e2]) =
       SpecValidator.mk_ae_op (parseBinop bop) (parseAstExpr e1) (parseAstExpr e2)
   | parseAstExpr (SList [Sym "vec", SList es]) =

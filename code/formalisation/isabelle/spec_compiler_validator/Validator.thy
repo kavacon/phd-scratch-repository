@@ -156,13 +156,10 @@ next
     qed
   qed
   with EVec show ?case by (auto split: option.splits prod.splits)
+next
+  case (EDistIndep e)
+  then show ?case by (auto split: option.splits prod.splits val.splits scalar_val.splits)
 qed simp_all
-
-lemma denote_vec_assign_restrict_env:
-  "(\<Union>e \<in> set es. expr_names e) \<subseteq> L \<Longrightarrow>
-   denote_vec_assign (restrict_env L \<eta>) \<Sigma> es = denote_vec_assign \<eta> \<Sigma> es"
-  by (induction es arbitrary: \<Sigma>)
-     (auto simp: denote_e_restrict_env split: option.splits prod.splits val.splits)
 
 lemma denote_s_restrict_env:
   assumes "stmt_read_vars s \<subseteq> L"
@@ -172,78 +169,11 @@ lemma denote_s_restrict_env:
   using assms
 proof (cases s)
   case (SAssign x e)
-  let ?L' = "L \<union> {x}"
-  show ?thesis
-  proof (cases e)
-    case (EVec es)
-    with SAssign assms show ?thesis
-      by (cases "es = []"; cases "denote_vec_assign \<eta> \<Sigma> es")
-         (auto simp: denote_vec_assign_restrict_env)
-  next
-    case (EReal r)
-    with SAssign show ?thesis by simp
-  next
-    case (EVar y)
-    with SAssign assms show ?thesis by (cases "\<eta> y") (auto simp: restrict_env_def)
-  next
-    case (EDist \<nu>)
-    with SAssign show ?thesis by (auto simp: Let_def)
-  next
-    case (EOp bop e1 e2)
-    from assms SAssign EOp have r12: "expr_names (EOp bop e1 e2) \<subseteq> L"
-      and r1: "expr_names e1 \<subseteq> L" and r2: "expr_names e2 \<subseteq> L" by auto
-    note d12 = denote_e_restrict_env[OF r12, of \<eta> \<Sigma>]
-    note d1 = denote_e_restrict_env[OF r1, of \<eta> \<Sigma>]
-    show ?thesis
-    proof (cases "denote_e \<eta> \<Sigma> (EOp bop e1 e2)")
-      case None
-      with SAssign EOp d12 show ?thesis by simp
-    next
-      case (Some p12)
-      then obtain v \<Sigma>1 where dp12: "denote_e \<eta> \<Sigma> (EOp bop e1 e2) = Some (v, \<Sigma>1)" by (cases p12) auto
-      show ?thesis
-      proof (cases "is_real_val v")
-        case True
-        with SAssign EOp d12 dp12 show ?thesis by simp
-      next
-        case False
-        show ?thesis
-        proof (cases v)
-          case (VScalar a)
-          with SAssign EOp d12 dp12 False show ?thesis
-            by (cases a) (auto simp: Let_def)
-        next
-          case (VVec cs)
-          show ?thesis
-          proof (cases "denote_e \<eta> \<Sigma> e1")
-            case None
-            with SAssign EOp d12 dp12 False VVec d1 show ?thesis by simp
-          next
-            case (Some p1)
-            then obtain w \<Sigma>a where dp1: "denote_e \<eta> \<Sigma> e1 = Some (w, \<Sigma>a)" by (cases p1) auto
-            note d2 = denote_e_restrict_env[OF r2, of \<eta> \<Sigma>a]
-            show ?thesis
-            proof (cases "denote_e \<eta> \<Sigma>a e2")
-              case None
-              with SAssign EOp d12 dp12 False VVec d1 dp1 d2 show ?thesis by simp
-            next
-              case (Some p2)
-              then obtain u \<Sigma>0 where dp2: "denote_e \<eta> \<Sigma>a e2 = Some (u, \<Sigma>0)" by (cases p2) auto
-              show ?thesis
-              proof (cases "vec_op_scalars w bop u")
-                case None
-                with SAssign EOp d12 dp12 False VVec d1 dp1 d2 dp2 show ?thesis by simp
-              next
-                case (Some cs0)
-                with SAssign EOp d12 dp12 False VVec d1 dp1 d2 dp2 show ?thesis
-                  by (cases "reprep_vec \<Sigma>0 cs0") simp
-              qed
-            qed
-          qed
-        qed
-      qed
-    qed
-  qed
+  with assms have re: "expr_names e \<subseteq> L" by simp
+  have upd_eq: "(restrict_env L \<eta>)(x \<mapsto> v) = restrict_env (L \<union> {x}) (\<eta>(x \<mapsto> v))" for v
+    by (intro ext) (auto simp: restrict_env_def)
+  from SAssign denote_e_restrict_env[OF re, of \<eta> \<Sigma>] upd_eq show ?thesis
+    by (cases "denote_e \<eta> \<Sigma> e") auto
 next
   case (SUpdate x bop e)
   with assms have xL: "x \<in> L" and re: "expr_names e \<subseteq> L" by auto
@@ -734,13 +664,6 @@ fun sym_reprep_scalar :: "sym_scalar \<Rightarrow> string list \<Rightarrow> sym
         in (sym_rename \<pi> s, laws')
       else (s, laws))"
 
-fun sym_reprep_vec :: "sym_scalar list \<Rightarrow> string list \<Rightarrow> sym_scalar list \<times> string list" where
-  "sym_reprep_vec [] laws = ([], laws)"
-| "sym_reprep_vec (c # cs) laws =
-    (let (c', laws1) = sym_reprep_scalar c laws;
-         (cs', laws2) = sym_reprep_vec cs laws1
-     in (c' # cs', laws2))"
-
 lemma map_of_zip_inj:
   assumes "distinct xs" "length xs = length ys" "distinct ys"
   shows "inj_on (\<lambda>i. case map_of (zip xs ys) i of Some j \<Rightarrow> j | None \<Rightarrow> i) (set xs)"
@@ -809,12 +732,27 @@ lemma sym_reprep_scalar_sound:
     and wfe: "wf_state \<eta> (table_of_laws L laws)"
     and sub: "sym_leaves s \<subseteq> {..<length laws}"
     and sym_rep: "sym_reprep_scalar s laws = (s', laws')"
-    and rep: "reprep_scalar (table_of_laws L laws) (sem_sym_scalar id s) = (a', \<Sigma>'')"
+    and rep: "fresh_scalar_inst (table_of_laws L laws) (sem_sym_scalar id s) = (a', \<Sigma>'')"
   shows "(\<eta>(x \<mapsto> VScalar (sem_sym_scalar id s')), table_of_laws L laws') \<approx> (\<eta>(x \<mapsto> VScalar a'), \<Sigma>'') \<and>
          wf_state (\<eta>(x \<mapsto> VScalar (sem_sym_scalar id s'))) (table_of_laws L laws') \<and>
          wf_state (\<eta>(x \<mapsto> VScalar a')) \<Sigma>'' \<and>
          table_of_laws L laws \<sqsubseteq> \<Sigma>''"
-proof -
+proof (cases "sym_has_leaf s")
+  case False
+  with sym_rep have s': "s' = s" and l': "laws' = laws" by simp_all
+  from False have isr: "sem_sym_scalar id s = SReal (eval_sym_err id s (\<lambda>_. None))"
+    by (simp add: sem_sym_scalar_def)
+  with rep have a': "a' = SReal (eval_sym_err id s (\<lambda>_. None))" and sig: "\<Sigma>'' = table_of_laws L laws"
+    by simp_all
+  have wf_s: "wf_scalar (SReal (eval_sym_err id s (\<lambda>_. None)))"
+    and ro_s: "reads_only_scalar (dom (table_of_laws L laws)) (SReal (eval_sym_err id s (\<lambda>_. None)))"
+    by simp_all
+  from wf_state_upd[OF wfe, of "VScalar (SReal (eval_sym_err id s (\<lambda>_. None)))" x] wf_s ro_s
+  have wfu: "wf_state (\<eta>(x \<mapsto> VScalar (SReal (eval_sym_err id s (\<lambda>_. None))))) (table_of_laws L laws)"
+    by simp
+  with s' l' isr a' sig show ?thesis by (simp add: obs_equiv_def)
+next
+  case True
   from sym_reprep_scalar_witness[OF sub sym_rep] obtain ext \<pi> where
     ext_l: "laws' = laws @ ext" and s': "s' = sym_rename \<pi> s"
     and inj: "inj_on \<pi> (sym_leaves s)"
@@ -822,9 +760,9 @@ proof -
     and same_l: "\<forall>t \<in> sym_leaves s. laws' ! (\<pi> t) = laws ! t" by blast
   have wf': "wf_table (table_of_laws L laws')" using wfl by simp
   have ext': "table_of_laws L laws \<sqsubseteq> table_of_laws L laws'" using ext_l by simp
-  from wf_sem_sym_scalar[OF subset_refl, where s=s and alloc=id]
-  have wfa: "wf_scalar (sem_sym_scalar id s)"
-    and roa: "reads_only_scalar (sym_leaves s) (sem_sym_scalar id s)" by simp_all
+  from wf_eval_sym_err[of id s]
+  have rvx: "is_rv (eval_sym_err id s)"
+    and rox: "reads_only_rv (sym_leaves s) (eval_sym_err id s)" by simp_all
   have disj: "\<pi> ` sym_leaves s \<subseteq> dom (table_of_laws L laws') - dom (table_of_laws L laws)"
     using rng by auto
   have same_tbl: "\<forall>t \<in> sym_leaves s. table_of_laws L laws' (\<pi> t) = table_of_laws L laws t"
@@ -836,171 +774,18 @@ proof -
       by (simp add: table_of_laws_def)
   qed
   have sub_dom: "sym_leaves s \<subseteq> dom (table_of_laws L laws)" using sub by simp
-  from history_replay_scalar[OF wfe wf' ext' wfa finite_sym_leaves sub_dom roa inj disj same_tbl rep,
-                             of x, folded sem_sym_scalar_rename s']
-  show ?thesis .
-qed
-
-lemma sym_reprep_vec_witness:
-  "\<forall>c \<in> set cs. sym_leaves c \<subseteq> {..<length laws} \<Longrightarrow>
-   sym_reprep_vec cs laws = (cs', laws') \<Longrightarrow>
-   \<exists>laws_ext \<pi>s.
-     laws' = laws @ laws_ext \<and>
-     length cs' = length cs \<and>
-     length \<pi>s = length cs \<and>
-     (\<forall>i < length cs.
-        cs' ! i = sym_rename (\<pi>s ! i) (cs ! i) \<and>
-        sym_leaves (cs' ! i) \<subseteq> {..<length laws'} \<and>
-        inj_on (\<pi>s ! i) (sym_leaves (cs ! i)) \<and>
-        (\<pi>s ! i) ` sym_leaves (cs ! i) \<subseteq> {length laws ..< length laws'} \<and>
-        (\<forall>t \<in> sym_leaves (cs ! i). laws' ! ((\<pi>s ! i) t) = laws ! t)) \<and>
-     (\<forall>i j. i < length cs \<longrightarrow> j < length cs \<longrightarrow> i \<noteq> j \<longrightarrow>
-        (\<pi>s ! i) ` sym_leaves (cs ! i) \<inter> (\<pi>s ! j) ` sym_leaves (cs ! j) = {})"
-proof (induction cs arbitrary: laws cs' laws')
-  case Nil
-  then show ?case by simp
-next
-  case (Cons c cst)
-  obtain c' laws1 where r1: "sym_reprep_scalar c laws = (c', laws1)"
-    by (cases "sym_reprep_scalar c laws") auto
-  obtain cst' laws2 where r2: "sym_reprep_vec cst laws1 = (cst', laws2)"
-    by (cases "sym_reprep_vec cst laws1") auto
-  from Cons.prems(2) r1 r2 have cs': "cs' = c' # cst'" and l2: "laws' = laws2" by simp_all
-  from Cons.prems(1) have sub_c: "sym_leaves c \<subseteq> {..<length laws}" by simp
-  from sym_reprep_scalar_witness[OF sub_c r1] obtain ext1 \<pi>1 where
-    l1: "laws1 = laws @ ext1" and c'_eq: "c' = sym_rename \<pi>1 c"
-    and sub_c': "sym_leaves c' \<subseteq> {..<length laws1}"
-    and inj1: "inj_on \<pi>1 (sym_leaves c)"
-    and rng1: "\<pi>1 ` sym_leaves c \<subseteq> {length laws ..< length laws1}"
-    and same1: "\<forall>t \<in> sym_leaves c. laws1 ! (\<pi>1 t) = laws ! t" by blast
-  from Cons.prems(1) l1 have sub_cst: "\<forall>d \<in> set cst. sym_leaves d \<subseteq> {..<length laws1}"
-    by force
-  from Cons.IH[OF sub_cst r2] obtain ext2 \<pi>st where
-    l2_eq: "laws2 = laws1 @ ext2" and len_cst: "length cst' = length cst"
-    and len_pst: "length \<pi>st = length cst"
-    and ok_cst: "\<forall>i < length cst.
-        cst' ! i = sym_rename (\<pi>st ! i) (cst ! i) \<and>
-        sym_leaves (cst' ! i) \<subseteq> {..<length laws2} \<and>
-        inj_on (\<pi>st ! i) (sym_leaves (cst ! i)) \<and>
-        (\<pi>st ! i) ` sym_leaves (cst ! i) \<subseteq> {length laws1 ..< length laws2} \<and>
-        (\<forall>t \<in> sym_leaves (cst ! i). laws2 ! ((\<pi>st ! i) t) = laws1 ! t)"
-    and disj_cst: "\<forall>i j. i < length cst \<longrightarrow> j < length cst \<longrightarrow> i \<noteq> j \<longrightarrow>
-        (\<pi>st ! i) ` sym_leaves (cst ! i) \<inter> (\<pi>st ! j) ` sym_leaves (cst ! j) = {}"
-    by (elim exE conjE)
-  have l_eq: "laws' = laws @ (ext1 @ ext2)" using l2 l2_eq l1 by simp
-  have len12: "length laws1 \<le> length laws2" using l2_eq by simp
-  have len01: "length laws \<le> length laws1" using l1 by simp
-  have ok_all: "\<forall>i < length (c # cst).
-        (cs' ! i) = sym_rename ((\<pi>1 # \<pi>st) ! i) ((c # cst) ! i) \<and>
-        sym_leaves (cs' ! i) \<subseteq> {..<length laws'} \<and>
-        inj_on ((\<pi>1 # \<pi>st) ! i) (sym_leaves ((c # cst) ! i)) \<and>
-        ((\<pi>1 # \<pi>st) ! i) ` sym_leaves ((c # cst) ! i) \<subseteq> {length laws ..< length laws'} \<and>
-        (\<forall>t \<in> sym_leaves ((c # cst) ! i). laws' ! (((\<pi>1 # \<pi>st) ! i) t) = laws ! t)"
-  proof (intro allI impI)
-    fix i assume i: "i < length (c # cst)"
-    show "(cs' ! i) = sym_rename ((\<pi>1 # \<pi>st) ! i) ((c # cst) ! i) \<and>
-          sym_leaves (cs' ! i) \<subseteq> {..<length laws'} \<and>
-          inj_on ((\<pi>1 # \<pi>st) ! i) (sym_leaves ((c # cst) ! i)) \<and>
-          ((\<pi>1 # \<pi>st) ! i) ` sym_leaves ((c # cst) ! i) \<subseteq> {length laws ..< length laws'} \<and>
-          (\<forall>t \<in> sym_leaves ((c # cst) ! i). laws' ! (((\<pi>1 # \<pi>st) ! i) t) = laws ! t)"
-    proof (cases i)
-      case 0
-      with cs' c'_eq sub_c' inj1 rng1 same1 l2 l2_eq len12
-      show ?thesis by (auto simp: nth_append)
-    next
-      case (Suc j)
-      have j_lt: "j < length cst" using i Suc by simp
-      have sub_j: "sym_leaves (cst ! j) \<subseteq> {..<length laws}"
-        using Cons.prems(1) j_lt by auto
-      from ok_cst[rule_format, OF j_lt] cs' l2 l1 len01 sub_j
-      show ?thesis unfolding Suc by (auto simp: nth_append image_subset_iff)
-    qed
-  qed
-  have disj_all: "\<forall>i j. i < length (c # cst) \<longrightarrow> j < length (c # cst) \<longrightarrow> i \<noteq> j \<longrightarrow>
-        ((\<pi>1 # \<pi>st) ! i) ` sym_leaves ((c # cst) ! i) \<inter> ((\<pi>1 # \<pi>st) ! j) ` sym_leaves ((c # cst) ! j) = {}"
-  proof (intro allI impI)
-    fix i j assume i: "i < length (c # cst)" and j: "j < length (c # cst)" and ne: "i \<noteq> j"
-    show "((\<pi>1 # \<pi>st) ! i) ` sym_leaves ((c # cst) ! i) \<inter> ((\<pi>1 # \<pi>st) ! j) ` sym_leaves ((c # cst) ! j) = {}"
-    proof (cases i)
-      case 0
-      then obtain j' where j_s: "j = Suc j'" using ne by (cases j) auto
-      from rng1 ok_cst[rule_format, of j'] i j 0 j_s show ?thesis
-        by (fastforce simp: image_subset_iff)
-    next
-      case (Suc i')
-      show ?thesis
-      proof (cases j)
-        case 0
-        from rng1 ok_cst[rule_format, of i'] i j Suc 0 show ?thesis
-          by (fastforce simp: image_subset_iff)
-      next
-        case (Suc j')
-        with i j ne disj_cst Suc \<open>i = Suc i'\<close> show ?thesis by simp
-      qed
-    qed
-  qed
-  from l_eq cs' len_cst len_pst ok_all disj_all show ?case
-    by (intro exI[of _ "ext1 @ ext2"] exI[of _ "\<pi>1 # \<pi>st"]) (auto simp: subset_iff)
-qed
-
-lemma sym_reprep_vec_sound:
-  assumes wfl: "wf_law_env L"
-    and wfe: "wf_state \<eta> (table_of_laws L laws)"
-    and ne: "cs \<noteq> []"
-    and sub: "\<forall>c \<in> set cs. sym_leaves c \<subseteq> {..<length laws}"
-    and sym_rep: "sym_reprep_vec cs laws = (cs', laws')"
-    and rep: "reprep_vec (table_of_laws L laws) (map (sem_sym_scalar id) cs) = (cs_rep, \<Sigma>'')"
-  shows "(\<eta>(x \<mapsto> VVec (map (sem_sym_scalar id) cs')), table_of_laws L laws') \<approx> (\<eta>(x \<mapsto> VVec cs_rep), \<Sigma>'') \<and>
-         wf_state (\<eta>(x \<mapsto> VVec (map (sem_sym_scalar id) cs'))) (table_of_laws L laws') \<and>
-         wf_state (\<eta>(x \<mapsto> VVec cs_rep)) \<Sigma>'' \<and>
-         table_of_laws L laws \<sqsubseteq> \<Sigma>''"
-proof -
-  from sym_reprep_vec_witness[OF sub sym_rep] obtain ext \<pi>s where
-    ext_l: "laws' = laws @ ext" and lcs': "length cs' = length cs" and lps: "length \<pi>s = length cs"
-    and ok: "\<forall>i < length cs.
-      cs' ! i = sym_rename (\<pi>s ! i) (cs ! i) \<and>
-      sym_leaves (cs' ! i) \<subseteq> {..<length laws'} \<and>
-      inj_on (\<pi>s ! i) (sym_leaves (cs ! i)) \<and>
-      (\<pi>s ! i) ` sym_leaves (cs ! i) \<subseteq> {length laws ..< length laws'} \<and>
-      (\<forall>t \<in> sym_leaves (cs ! i). laws' ! ((\<pi>s ! i) t) = laws ! t)"
-    and disj: "\<forall>i j. i < length cs \<longrightarrow> j < length cs \<longrightarrow> i \<noteq> j \<longrightarrow>
-      (\<pi>s ! i) ` sym_leaves (cs ! i) \<inter> (\<pi>s ! j) ` sym_leaves (cs ! j) = {}"
-    by (elim exE conjE)
-  let ?scs = "map (sem_sym_scalar id) cs"
-  let ?Ts = "map sym_leaves cs"
-  have ne_s: "?scs \<noteq> []" and lenT: "length ?Ts = length ?scs" and lenP: "length \<pi>s = length ?scs"
-    using ne lps by simp_all
-  have elem_ok: "\<forall>i < length ?scs.
-    wf_scalar (?scs ! i) \<and> finite (?Ts ! i) \<and> ?Ts ! i \<subseteq> dom (table_of_laws L laws) \<and>
-    reads_only_scalar (?Ts ! i) (?scs ! i) \<and> inj_on (\<pi>s ! i) (?Ts ! i) \<and>
-    (\<pi>s ! i) ` (?Ts ! i) \<subseteq> dom (table_of_laws L laws') - dom (table_of_laws L laws) \<and>
-    (\<forall>t \<in> ?Ts ! i. table_of_laws L laws' ((\<pi>s ! i) t) = table_of_laws L laws t)"
-  proof (intro allI impI)
-    fix i assume i: "i < length ?scs"
-    then have il: "i < length cs" by simp
-    from wf_sem_sym_scalar[OF subset_refl, where s="cs ! i" and alloc=id]
-    have wf_i: "wf_scalar (?scs ! i)" and ro_i: "reads_only_scalar (?Ts ! i) (?scs ! i)"
-      using il by simp_all
-    from ok il sub have sub_i: "?Ts ! i \<subseteq> dom (table_of_laws L laws)"
-      and inj_i: "inj_on (\<pi>s ! i) (?Ts ! i)"
-      and disj_i: "(\<pi>s ! i) ` (?Ts ! i) \<subseteq> dom (table_of_laws L laws') - dom (table_of_laws L laws)"
-      and same_i: "\<forall>t \<in> ?Ts ! i. table_of_laws L laws' ((\<pi>s ! i) t) = table_of_laws L laws t"
-      by (auto simp: table_of_laws_def image_subset_iff)
-    from wf_i il ro_i sub_i inj_i disj_i same_i
-    show "wf_scalar (?scs ! i) \<and> finite (?Ts ! i) \<and> ?Ts ! i \<subseteq> dom (table_of_laws L laws) \<and>
-          reads_only_scalar (?Ts ! i) (?scs ! i) \<and> inj_on (\<pi>s ! i) (?Ts ! i) \<and>
-          (\<pi>s ! i) ` (?Ts ! i) \<subseteq> dom (table_of_laws L laws') - dom (table_of_laws L laws) \<and>
-          (\<forall>t \<in> ?Ts ! i. table_of_laws L laws' ((\<pi>s ! i) t) = table_of_laws L laws t)" by simp
-  qed
-  have disj_s: "\<forall>i j. i < length ?scs \<longrightarrow> j < length ?scs \<longrightarrow> i \<noteq> j \<longrightarrow>
-    (\<pi>s ! i) ` (?Ts ! i) \<inter> (\<pi>s ! j) ` (?Ts ! j) = {}"
-    using disj by simp
-  have cs'_eq: "map (\<lambda>i. replay_scalar (\<pi>s ! i) (?scs ! i)) [0..<length ?scs] = map (sem_sym_scalar id) cs'"
-    using lcs' ok by (intro nth_equalityI) (simp_all add: sem_sym_scalar_rename)
-  have wf': "wf_table (table_of_laws L laws')" using wfl by simp
-  have ext': "table_of_laws L laws \<sqsubseteq> table_of_laws L laws'" using ext_l by simp
-  from history_replay_vec[OF ne_s wfe wf' ext' lenT lenP elem_ok disj_s rep, of x, unfolded cs'_eq]
-  show ?thesis .
+  from True have sem_srv: "sem_sym_scalar id s = SRV (eval_sym_err id s)"
+    by (simp add: sem_sym_scalar_def)
+  from rep sem_srv have a'_eq: "a' = SRV (proj_inst (fresh_inst (table_of_laws L laws)))"
+    and sig_eq: "\<Sigma>'' = (table_of_laws L laws)(fresh_inst (table_of_laws L laws) \<mapsto> out_law (table_of_laws L laws) (SRV (eval_sym_err id s)))"
+    by (auto simp: Let_def)
+  from True have hl': "sym_has_leaf s'" using s' by simp
+  from hl' s' sem_sym_scalar_rename[of \<pi> s] sem_srv
+  have sem_s': "sem_sym_scalar id s' = SRV (replay_rv \<pi> (eval_sym_err id s))"
+    by simp
+  from history_replay_scalar[OF wfe wf' ext' rvx finite_sym_leaves sub_dom rox inj disj same_tbl, of x]
+       sem_s' a'_eq sig_eq
+  show ?thesis by (simp add: Let_def)
 qed
 
 section \<open>Symbolic AST Evaluator and Soundness via Region Equivalence\<close>
@@ -1111,6 +896,12 @@ fun sym_eval_ast_expr :: "sym_vmap \<Rightarrow> string list \<Rightarrow> ast_e
   "sym_eval_ast_expr _ laws (AEReal r) = Some (TScalar TReal, SymScalar (SymRat r), laws)"
 | "sym_eval_ast_expr vm laws (AEVar x) = map_option (\<lambda>(\<tau>, sv). (\<tau>, sv, laws)) (vm x)"
 | "sym_eval_ast_expr _ laws (AEDist k) = Some (TScalar TDist, SymScalar (SymLeaf (length laws)), laws @ [k])"
+| "sym_eval_ast_expr vm laws (ADistIndep e) =
+    (case sym_eval_ast_expr vm laws e of
+       Some (TScalar TDist, SymScalar s, laws1) \<Rightarrow>
+         let (s', laws') = sym_reprep_scalar s laws1 in
+         Some (TScalar TDist, SymScalar s', laws')
+     | _ \<Rightarrow> None)"
 | "sym_eval_ast_expr vm laws (AEOp bop e1 e2) =
     (case sym_eval_ast_expr vm laws e1 of
        None \<Rightarrow> None
@@ -1131,40 +922,9 @@ fun sym_eval_ast_expr :: "sym_vmap \<Rightarrow> string list \<Rightarrow> ast_e
           | None \<Rightarrow> None)
      | _ \<Rightarrow> None)"
 
-fun is_ast_var_or_dist :: "ast_expr \<Rightarrow> bool" where
-  "is_ast_var_or_dist (AEVar _) = True"
-| "is_ast_var_or_dist (AEDist _) = True"
-| "is_ast_var_or_dist _ = False"
-
-fun sym_eval_vec_assign ::
-  "sym_vmap \<Rightarrow> string list \<Rightarrow> ast_expr list \<Rightarrow> (scalar_ty list \<times> sym_scalar list \<times> string list) option" where
-  "sym_eval_vec_assign _ laws [] = Some ([], [], laws)"
-| "sym_eval_vec_assign vm laws (e # es) =
-    (case sym_eval_ast_expr vm laws e of
-       Some (TScalar \<alpha>, SymScalar s, laws1) \<Rightarrow>
-         (let (s', laws2) = (if is_ast_var_or_dist e then (s, laws1) else sym_reprep_scalar s laws1) in
-          (case sym_eval_vec_assign vm laws2 es of
-             Some (\<alpha>s, ss, laws') \<Rightarrow> Some (\<alpha> # \<alpha>s, s' # ss, laws')
-           | None \<Rightarrow> None))
-     | _ \<Rightarrow> None)"
-
 fun sym_eval_ast_stmt :: "sym_vmap \<Rightarrow> string list \<Rightarrow> ast_stmt \<Rightarrow> (sym_vmap \<times> string list) option" where
-  "sym_eval_ast_stmt vm laws (ASAssign x (AEVec es)) =
-    (if es = [] then None
-     else map_option (\<lambda>(\<alpha>s, ss, laws'). (vm(x \<mapsto> (TVec \<alpha>s, SymVec ss)), laws'))
-                     (sym_eval_vec_assign vm laws es))"
-| "sym_eval_ast_stmt vm laws (ASAssign x e) =
-    (case sym_eval_ast_expr vm laws e of
-       None \<Rightarrow> None
-     | Some (\<tau>, sv, laws1) \<Rightarrow>
-         if is_ast_var_or_dist e then Some (vm(x \<mapsto> (\<tau>, sv)), laws1)
-         else (case sv of
-                 SymScalar s \<Rightarrow>
-                   let (s', laws') = sym_reprep_scalar s laws1 in
-                   Some (vm(x \<mapsto> (\<tau>, SymScalar s')), laws')
-               | SymVec ss \<Rightarrow>
-                   let (ss', laws') = sym_reprep_vec ss laws1 in
-                   Some (vm(x \<mapsto> (\<tau>, SymVec ss')), laws')))"
+  "sym_eval_ast_stmt vm laws (ASAssign x e) =
+    map_option (\<lambda>(\<tau>, sv, laws1). (vm(x \<mapsto> (\<tau>, sv)), laws1)) (sym_eval_ast_expr vm laws e)"
 | "sym_eval_ast_stmt vm laws (ASUpdate x bop e) =
     (case vm x of
        None \<Rightarrow> None
@@ -1402,114 +1162,14 @@ next
   qed
 qed
 
-lemma is_var_or_dist_interp[simp]:
-  "is_var_or_dist (interp_expr L e) = is_ast_var_or_dist e"
-  by (cases e) simp_all
-
-lemma is_vec_expr_interp[simp]:
-  "is_vec_expr (interp_expr L e) = (case e of AEVec _ \<Rightarrow> True | _ \<Rightarrow> False)"
-  by (cases e) simp_all
-
-lemma sym_eval_ast_expr_sound:
-  assumes "wf_law_env L"
-  shows "sym_vmap_wf (length laws) vm \<Longrightarrow>
-         sym_eval_ast_expr vm laws e = Some (\<tau>, sv, laws') \<Longrightarrow>
-         length laws \<le> length laws' \<and>
-         sym_val_has_type (length laws') sv \<tau> \<and>
-         denote_e (sem_sym_vmap id vm) (table_of_laws L laws) (interp_expr L e) =
-           Some (sem_sym_val id sv, table_of_laws L laws')"
-proof (induction e arbitrary: laws \<tau> sv laws')
-  case (AEReal r)
-  then show ?case by (auto simp: sem_sym_scalar_def)
-next
-  case (AEVar x)
-  then show ?case
-    by (auto simp: sem_sym_vmap_def sym_vmap_wf_def)
-next
-  case (AEDist k)
-  from assms AEDist show ?case
-    by (auto simp: wf_law_env_def sem_sym_scalar_def Let_def fun_eq_iff proj_inst_def)
-next
-  case (AEOp bop e1 e2)
-  from AEOp.prems(2) obtain \<tau>1 sv1 laws1 \<tau>2 sv2 where
-    r1: "sym_eval_ast_expr vm laws e1 = Some (\<tau>1, sv1, laws1)" and
-    r2: "sym_eval_ast_expr vm laws1 e2 = Some (\<tau>2, sv2, laws')" and
-    rop: "sym_op_val \<tau>1 sv1 bop \<tau>2 sv2 = Some (\<tau>, sv)"
-    by (auto split: option.splits prod.splits)
-  from AEOp.IH(1)[OF AEOp.prems(1) r1]
-  have l1: "length laws \<le> length laws1" and t1: "sym_val_has_type (length laws1) sv1 \<tau>1"
-    and d1: "denote_e (sem_sym_vmap id vm) (table_of_laws L laws) (interp_expr L e1) =
-             Some (sem_sym_val id sv1, table_of_laws L laws1)" by blast+
-  from AEOp.prems(1) l1 have vm1: "sym_vmap_wf (length laws1) vm"
-    unfolding sym_vmap_wf_def using sym_val_has_type_mono by blast
-  from AEOp.IH(2)[OF vm1 r2]
-  have l2: "length laws1 \<le> length laws'" and t2: "sym_val_has_type (length laws') sv2 \<tau>2"
-    and d2: "denote_e (sem_sym_vmap id vm) (table_of_laws L laws1) (interp_expr L e2) =
-             Some (sem_sym_val id sv2, table_of_laws L laws')" by blast+
-  from sym_val_has_type_mono[OF t1 l2] t2 sym_op_val_sound[OF rop]
-  have t': "sym_val_has_type (length laws') sv \<tau>"
-    and op: "op_val (sem_sym_val id sv1) bop (sem_sym_val id sv2) = Some (sem_sym_val id sv)"
-    by blast+
-  from l1 l2 t' d1 d2 op show ?case by (simp add: id_def)
-next
-  case (AEVec es)
-  from AEVec.prems(2) obtain \<alpha>s ss where
-    ne: "es \<noteq> []" and
-    rl: "sym_eval_ast_list vm laws es = Some (\<alpha>s, ss, laws')" and
-    out: "\<tau> = TVec \<alpha>s" "sv = SymVec ss"
-    by (auto split: if_splits option.splits prod.splits)
-  have list_ok:
-    "\<And>laws \<alpha>s ss laws'.
-       (\<forall>e \<in> set es. \<forall>laws \<tau> sv laws'. sym_vmap_wf (length laws) vm \<longrightarrow>
-          sym_eval_ast_expr vm laws e = Some (\<tau>, sv, laws') \<longrightarrow>
-          length laws \<le> length laws' \<and> sym_val_has_type (length laws') sv \<tau> \<and>
-          denote_e (sem_sym_vmap id vm) (table_of_laws L laws) (interp_expr L e) =
-            Some (sem_sym_val id sv, table_of_laws L laws')) \<Longrightarrow>
-       es \<noteq> [] \<Longrightarrow> sym_vmap_wf (length laws) vm \<Longrightarrow>
-       sym_eval_ast_list vm laws es = Some (\<alpha>s, ss, laws') \<Longrightarrow>
-       length laws \<le> length laws' \<and>
-       ss \<noteq> [] \<and> list_all2 (sym_scalar_has_type (length laws')) ss \<alpha>s \<and>
-       denote_e_list (sem_sym_vmap id vm) (table_of_laws L laws) (map (interp_expr L) es) =
-         Some (map (sem_sym_scalar id) ss, table_of_laws L laws')"
-  proof (induction es)
-    case Nil thus ?case by simp
-  next
-    case (Cons e es')
-    from Cons.prems(4) obtain \<alpha> s laws1 \<alpha>s' ss' where
-      r1: "sym_eval_ast_expr vm laws e = Some (TScalar \<alpha>, SymScalar s, laws1)" and
-      r2: "sym_eval_ast_list vm laws1 es' = Some (\<alpha>s', ss', laws')" and
-      eqs: "\<alpha>s = \<alpha> # \<alpha>s'" "ss = s # ss'"
-      by (auto split: option.splits prod.splits ty.splits sym_val.splits)
-    from Cons.prems(1) Cons.prems(3) r1
-    have l1: "length laws \<le> length laws1" and t1: "sym_scalar_has_type (length laws1) s \<alpha>"
-      and d1: "denote_e (sem_sym_vmap id vm) (table_of_laws L laws) (interp_expr L e) =
-               Some (VScalar (sem_sym_scalar id s), table_of_laws L laws1)"
-      by (auto simp: id_def)
-    from Cons.prems(3) l1 have vm1: "sym_vmap_wf (length laws1) vm"
-      unfolding sym_vmap_wf_def using sym_val_has_type_mono by blast
-    show ?case
-    proof (cases "es' = []")
-      case True
-      with r2 eqs l1 t1 d1 show ?thesis by (simp add: id_def)
-    next
-      case False
-      from Cons.IH[OF _ False vm1 r2] Cons.prems(1)
-      have l2: "length laws1 \<le> length laws'" and ne': "ss' \<noteq> []"
-        and l2': "list_all2 (sym_scalar_has_type (length laws')) ss' \<alpha>s'"
-        and d2: "denote_e_list (sem_sym_vmap id vm) (table_of_laws L laws1) (map (interp_expr L) es') =
-                 Some (map (sem_sym_scalar id) ss', table_of_laws L laws')" by (auto simp: id_def)
-      from l1 l2 sym_scalar_has_type_mono[OF t1 l2] l2' d1 d2 eqs
-      show ?thesis by (simp add: id_def)
-    qed
-  qed
-  from list_ok[OF _ ne AEVec.prems(1) rl] AEVec.IH out ne show ?case by (simp add: id_def)
-qed
-
 lemma sym_eval_ast_expr_names:
   "sym_eval_ast_expr vm laws e = Some (\<tau>, sv, laws') \<Longrightarrow> expr_names (interp_expr L e) \<subseteq> dom vm"
 proof (induction e arbitrary: laws \<tau> sv laws')
   case (AEVar x)
   then show ?case by auto
+next
+  case (ADistIndep e)
+  then show ?case by (auto simp: Let_def split: option.splits prod.splits ty.splits sym_val.splits scalar_ty.splits)
 next
   case (AEOp bop e1 e2)
   then show ?case by (auto split: option.splits prod.splits)
@@ -1535,18 +1195,17 @@ next
   with list_ok show ?case by simp
 qed simp_all
 
-lemma sym_eval_vec_assign_names:
-  "sym_eval_vec_assign vm laws es = Some (\<alpha>s, ss, laws') \<Longrightarrow>
-   (\<Union>e \<in> set es. expr_names (interp_expr L e)) \<subseteq> dom vm"
-  by (induction es arbitrary: laws \<alpha>s ss laws')
-     (auto simp: sym_eval_ast_expr_names Let_def split: option.splits prod.splits ty.splits sym_val.splits)
-
 lemma sym_eval_ast_expr_upd_fresh:
   "sym_eval_ast_expr vm laws e = Some res \<Longrightarrow> x \<notin> dom vm \<Longrightarrow>
    sym_eval_ast_expr (vm(x \<mapsto> v)) laws e = Some res"
 proof (induction e arbitrary: laws res)
   case (AEVar y)
   then show ?case by (auto split: if_splits)
+next
+  case (ADistIndep e)
+  then show ?case
+    by (auto simp: Let_def simp del: sym_reprep_scalar.simps
+             split: option.splits prod.splits ty.splits sym_val.splits scalar_ty.splits)
 next
   case (AEOp bop e1 e2)
   then show ?case by (auto split: option.splits prod.splits)
@@ -1574,24 +1233,6 @@ next
   with ne res_eq show ?case by (simp add: fun_upd_def)
 qed simp_all
 
-lemma sym_eval_vec_assign_upd_fresh:
-  "sym_eval_vec_assign vm laws es = Some res \<Longrightarrow> x \<notin> dom vm \<Longrightarrow>
-   sym_eval_vec_assign (vm(x \<mapsto> v)) laws es = Some res"
-proof (induction es arbitrary: laws res)
-  case Nil
-  then show ?case by simp
-next
-  case (Cons e es')
-  from Cons.prems(1) obtain \<alpha> s laws1 s' laws2 \<alpha>s' ss' laws' where
-    re: "sym_eval_ast_expr vm laws e = Some (TScalar \<alpha>, SymScalar s, laws1)" and
-    rep: "(if is_ast_var_or_dist e then (s, laws1) else sym_reprep_scalar s laws1) = (s', laws2)" and
-    rest: "sym_eval_vec_assign vm laws2 es' = Some (\<alpha>s', ss', laws')" and
-    res_eq: "res = (\<alpha> # \<alpha>s', s' # ss', laws')"
-    by (auto split: option.splits prod.splits ty.splits sym_val.splits)
-  from sym_eval_ast_expr_upd_fresh[OF re Cons.prems(2), of v] Cons.IH[OF rest Cons.prems(2)] rep res_eq
-  show ?case by (simp add: Let_def fun_upd_def)
-qed
-
 lemma sym_reprep_scalar_type:
   assumes "sym_scalar_has_type (length laws) s \<alpha>" "sym_reprep_scalar s laws = (s', laws')"
   shows "length laws \<le> length laws' \<and> sym_scalar_has_type (length laws') s' \<alpha>"
@@ -1605,311 +1246,731 @@ next
   show ?thesis by auto
 qed
 
-lemma sym_reprep_vec_type:
-  assumes "list_all2 (sym_scalar_has_type (length laws)) ss \<alpha>s"
-    and "sym_reprep_vec ss laws = (ss', laws')"
-  shows "length laws \<le> length laws' \<and> list_all2 (sym_scalar_has_type (length laws')) ss' \<alpha>s"
-  using assms
-proof (induction ss arbitrary: \<alpha>s laws ss' laws')
-  case Nil
-  then show ?case by simp
-next
-  case (Cons s st)
-  from Cons.prems(1) obtain \<alpha> \<alpha>t where a_eq: "\<alpha>s = \<alpha> # \<alpha>t"
-    and t1: "sym_scalar_has_type (length laws) s \<alpha>"
-    and t2: "list_all2 (sym_scalar_has_type (length laws)) st \<alpha>t"
-    by (cases \<alpha>s) auto
-  obtain s' laws1 where r1: "sym_reprep_scalar s laws = (s', laws1)"
-    by (cases "sym_reprep_scalar s laws") auto
-  obtain st' laws2 where r2: "sym_reprep_vec st laws1 = (st', laws2)"
-    by (cases "sym_reprep_vec st laws1") auto
-  from Cons.prems(2) r1 r2 have eqs: "ss' = s' # st'" "laws' = laws2" by simp_all
-  from sym_reprep_scalar_type[OF t1 r1]
-  have l1: "length laws \<le> length laws1" and ts': "sym_scalar_has_type (length laws1) s' \<alpha>" by blast+
-  from t2 l1 have t2': "list_all2 (sym_scalar_has_type (length laws1)) st \<alpha>t"
-    by (auto simp: list_all2_conv_all_nth sym_scalar_has_type_mono)
-  from Cons.IH[OF t2' r2]
-  have l2: "length laws1 \<le> length laws2" and tst': "list_all2 (sym_scalar_has_type (length laws2)) st' \<alpha>t" by blast+
-  from l1 l2 sym_scalar_has_type_mono[OF ts' l2] tst' a_eq eqs show ?case by simp
-qed
-
-lemma sym_eval_vec_assign_base:
+lemma sym_eval_ast_expr_sound:
   assumes wfl: "wf_law_env L"
-  shows "es \<noteq> [] \<Longrightarrow>
-         sym_vmap_wf (length laws) vm \<Longrightarrow>
-         sym_eval_vec_assign vm laws es = Some (\<alpha>s, ss, laws') \<Longrightarrow>
+  shows "sym_vmap_wf (length laws) vm \<Longrightarrow>
+         sym_eval_ast_expr vm laws e = Some (\<tau>, sv, laws') \<Longrightarrow>
          length laws \<le> length laws' \<and>
-         ss \<noteq> [] \<and> list_all2 (sym_scalar_has_type (length laws')) ss \<alpha>s \<and>
-         (\<exists>as \<Sigma>'. denote_vec_assign (sem_sym_vmap id vm) (table_of_laws L laws) (map (interp_expr L) es) = Some (as, \<Sigma>') \<and>
+         sym_val_has_type (length laws') sv \<tau> \<and>
+         (\<exists>v \<Sigma>'. denote_e (sem_sym_vmap id vm) (table_of_laws L laws) (interp_expr L e) = Some (v, \<Sigma>') \<and>
                   wf_table \<Sigma>' \<and>
                   (\<forall>\<zeta>. \<zeta> \<notin> dom vm \<longrightarrow>
-                       ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec as), \<Sigma>') \<approx>
-                       ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss)), table_of_laws L laws') \<and>
-                       wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec as)) \<Sigma>' \<and>
-                       wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss))) (table_of_laws L laws')))"
-proof (induction es arbitrary: vm laws \<alpha>s ss laws')
-  case Nil
-  then show ?case by simp
+                       ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v), \<Sigma>') \<approx>
+                       ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv), table_of_laws L laws') \<and>
+                       wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v)) \<Sigma>' \<and>
+                       wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv)) (table_of_laws L laws')))"
+proof (induction e arbitrary: vm laws \<tau> sv laws')
+  case (AEReal r)
+  then have l_eq: "laws' = laws" and t_eq: "\<tau> = TScalar TReal" and sv_eq: "sv = SymScalar (SymRat r)"
+    by simp_all
+  have wf0: "wf_state (sem_sym_vmap id vm) (table_of_laws L laws)"
+    by (rule wf_state_sem_sym_vmap[OF wfl AEReal.prems(1)])
+  let ?v = "VScalar (SReal (Some (of_rat r)))"
+  have wfv0: "wf_val ?v" and rov0: "reads_only_val (dom (table_of_laws L laws)) ?v" by simp_all
+  have all_\<zeta>: "\<forall>\<zeta>. \<zeta> \<notin> dom vm \<longrightarrow>
+               ((sem_sym_vmap id vm)(\<zeta> \<mapsto> ?v), table_of_laws L laws') \<approx>
+               ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv), table_of_laws L laws') \<and>
+               wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> ?v)) (table_of_laws L laws') \<and>
+               wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv)) (table_of_laws L laws')"
+    using wf_state_upd[OF wf0 wfv0 rov0] l_eq sv_eq by (simp add: obs_equiv_def sem_sym_scalar_def)
+  from l_eq t_eq sv_eq wfl
+  have "length laws \<le> length laws'"
+    and "sym_val_has_type (length laws') sv \<tau>"
+    and "denote_e (sem_sym_vmap id vm) (table_of_laws L laws) (interp_expr L (AEReal r)) = Some (?v, table_of_laws L laws')"
+    and "wf_table (table_of_laws L laws')"
+    by simp_all
+  from this all_\<zeta> show ?case by (intro conjI exI[of _ ?v] exI[of _ "table_of_laws L laws'"])
 next
-  case (Cons e es')
-  from Cons.prems(3) obtain \<alpha> s laws1 s' laws2 \<alpha>s' ss' where
-    re: "sym_eval_ast_expr vm laws e = Some (TScalar \<alpha>, SymScalar s, laws1)" and
-    rep_sym: "(if is_ast_var_or_dist e then (s, laws1) else sym_reprep_scalar s laws1) = (s', laws2)" and
-    rest: "sym_eval_vec_assign vm laws2 es' = Some (\<alpha>s', ss', laws')" and
-    eqs: "\<alpha>s = \<alpha> # \<alpha>s'" "ss = s' # ss'"
-    by (auto split: option.splits prod.splits ty.splits sym_val.splits)
-  from sym_eval_ast_expr_sound[OF wfl Cons.prems(2) re]
-  have l1: "length laws \<le> length laws1"
-    and ts: "sym_scalar_has_type (length laws1) s \<alpha>"
-    and de: "denote_e (sem_sym_vmap id vm) (table_of_laws L laws) (interp_expr L e) =
-             Some (VScalar (sem_sym_scalar id s), table_of_laws L laws1)"
-    by auto
-  from Cons.prems(2) l1 have vm1: "sym_vmap_wf (length laws1) vm"
+  case (AEVar x)
+  then obtain v_eq: "vm x = Some (\<tau>, sv)" and l_eq: "laws' = laws" by auto
+  from AEVar.prems(1) v_eq have tsv: "sym_val_has_type (length laws) sv \<tau>"
+    unfolding sym_vmap_wf_def by blast
+  have wf0: "wf_state (sem_sym_vmap id vm) (table_of_laws L laws)"
+    by (rule wf_state_sem_sym_vmap[OF wfl AEVar.prems(1)])
+  from val_has_type_imp_wf[OF sym_val_has_type_val_has_type[OF tsv]]
+  have wfv0: "wf_val (sem_sym_val id sv)"
+    and rov0: "reads_only_val (dom (table_of_laws L laws)) (sem_sym_val id sv)" by blast+
+  have all_\<zeta>: "\<forall>\<zeta>. \<zeta> \<notin> dom vm \<longrightarrow>
+               ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv), table_of_laws L laws') \<approx>
+               ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv), table_of_laws L laws') \<and>
+               wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv)) (table_of_laws L laws') \<and>
+               wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv)) (table_of_laws L laws')"
+    using wf_state_upd[OF wf0 wfv0 rov0] l_eq by (simp add: obs_equiv_def)
+  from v_eq l_eq tsv wfl
+  have "length laws \<le> length laws'"
+    and "sym_val_has_type (length laws') sv \<tau>"
+    and "denote_e (sem_sym_vmap id vm) (table_of_laws L laws) (interp_expr L (AEVar x)) = Some (sem_sym_val id sv, table_of_laws L laws')"
+    and "wf_table (table_of_laws L laws')"
+    by (simp_all add: sem_sym_vmap_def)
+  from this all_\<zeta> show ?case by (intro conjI exI[of _ "sem_sym_val id sv"] exI[of _ "table_of_laws L laws'"])
+next
+  case (AEDist k)
+  then have l_eq: "laws' = laws @ [k]" and t_eq: "\<tau> = TScalar TDist"
+    and sv_eq: "sv = SymScalar (SymLeaf (length laws))" by simp_all
+  from AEDist.prems(1) l_eq have vm': "sym_vmap_wf (length laws') vm"
+    by (auto simp: sym_vmap_wf_def intro: sym_val_has_type_mono[where n="length laws"])
+  have wf': "wf_state (sem_sym_vmap id vm) (table_of_laws L laws')"
+    by (rule wf_state_sem_sym_vmap[OF wfl vm'])
+  have tsv: "sym_val_has_type (length laws') (SymScalar (SymLeaf (length laws))) (TScalar TDist)"
+    using l_eq by simp
+  from val_has_type_imp_wf[OF sym_val_has_type_val_has_type[OF tsv]]
+  have wfv0: "wf_val (sem_sym_val id (SymScalar (SymLeaf (length laws))))"
+    and rov0: "reads_only_val (dom (table_of_laws L laws')) (sem_sym_val id (SymScalar (SymLeaf (length laws))))"
+    by blast+
+  from wfl have isk: "is_real_law (L k)" unfolding wf_law_env_def by simp
+  let ?v = "VScalar (SRV (proj_inst (length laws)))"
+  have sem_leaf: "sem_sym_val id (SymScalar (SymLeaf (length laws))) = ?v"
+    by (simp add: sem_sym_scalar_def fun_eq_iff proj_inst_def)
+  have all_\<zeta>: "\<forall>\<zeta>. \<zeta> \<notin> dom vm \<longrightarrow>
+               ((sem_sym_vmap id vm)(\<zeta> \<mapsto> ?v), table_of_laws L laws') \<approx>
+               ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv), table_of_laws L laws') \<and>
+               wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> ?v)) (table_of_laws L laws') \<and>
+               wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv)) (table_of_laws L laws')"
+    using wf_state_upd[OF wf' wfv0 rov0] sem_leaf sv_eq by (simp add: obs_equiv_def)
+  from l_eq t_eq sv_eq isk tsv wfl
+  have "length laws \<le> length laws'"
+    and "sym_val_has_type (length laws') sv \<tau>"
+    and "denote_e (sem_sym_vmap id vm) (table_of_laws L laws) (interp_expr L (AEDist k)) = Some (?v, table_of_laws L laws')"
+    and "wf_table (table_of_laws L laws')"
+    by (simp_all add: Let_def)
+  from this all_\<zeta> show ?case by (intro conjI exI[of _ ?v] exI[of _ "table_of_laws L laws'"])
+next
+  case (ADistIndep e)
+  from ADistIndep.prems(2) obtain s laws1 s' where
+    re: "sym_eval_ast_expr vm laws e = Some (TScalar TDist, SymScalar s, laws1)" and
+    srep: "sym_reprep_scalar s laws1 = (s', laws')" and
+    t_eq: "\<tau> = TScalar TDist" and sv_eq: "sv = SymScalar s'"
+    by (auto simp: Let_def simp del: sym_reprep_scalar.simps
+             split: option.splits prod.splits ty.splits sym_val.splits scalar_ty.splits)
+  from ADistIndep.IH[OF ADistIndep.prems(1) re] obtain v1 \<Sigma>1 where
+    l1: "length laws \<le> length laws1" and
+    t1: "sym_val_has_type (length laws1) (SymScalar s) (TScalar TDist)" and
+    de1: "denote_e (sem_sym_vmap id vm) (table_of_laws L laws) (interp_expr L e) = Some (v1, \<Sigma>1)" and
+    wft1: "wf_table \<Sigma>1" and
+    all1: "\<forall>\<zeta>. \<zeta> \<notin> dom vm \<longrightarrow>
+             ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v1), \<Sigma>1) \<approx>
+             ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id (SymScalar s)), table_of_laws L laws1) \<and>
+             wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v1)) \<Sigma>1 \<and>
+             wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id (SymScalar s))) (table_of_laws L laws1)"
+    by blast
+  from t1 have ts: "sym_scalar_has_type (length laws1) s TDist" by simp
+  from ts have hl: "sym_has_leaf s" and sub_s: "sym_leaves s \<subseteq> {..<length laws1}" by simp_all
+  from hl have sem_s: "sem_sym_scalar id s = SRV (eval_sym_err id s)"
+    by (simp add: sem_sym_scalar_def)
+  from sym_reprep_scalar_type[OF ts srep]
+  have l2: "length laws1 \<le> length laws'" and ts': "sym_scalar_has_type (length laws') s' TDist" by blast+
+  from ADistIndep.prems(1) have fin_vm: "finite (dom vm)" unfolding sym_vmap_wf_def by simp
+  from ex_fresh_vname[OF fin_vm] obtain \<zeta>0 where z0n: "\<zeta>0 \<notin> dom vm" by blast
+  from all1[rule_format, OF z0n]
+  have "sh ((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> v1)) \<zeta>0 = sh ((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> VScalar (sem_sym_scalar id s))) \<zeta>0"
+    by (simp add: obs_equiv_def obs_def)
+  then have "shape_val v1 = shape_val (VScalar (SRV (eval_sym_err id s)))"
+    using sem_s by (simp add: sh_def)
+  then obtain a1 where v1_eq_a: "v1 = VScalar a1" and sha1: "shape_scalar a1 = ShRV"
+    by (cases v1) auto
+  from sha1 obtain X1 where a1_eq: "a1 = SRV X1" by (cases a1) simp_all
+  from v1_eq_a a1_eq have v1_eq: "v1 = VScalar (SRV X1)" by simp
+  let ?s1 = "fresh_inst \<Sigma>1"
+  let ?\<Sigma>1' = "\<Sigma>1(?s1 \<mapsto> out_law \<Sigma>1 (SRV X1))"
+  let ?v = "VScalar (SRV (proj_inst ?s1))"
+  from de1 v1_eq
+  have de_indep: "denote_e (sem_sym_vmap id vm) (table_of_laws L laws) (interp_expr L (ADistIndep e)) = Some (?v, ?\<Sigma>1')"
+    by (simp add: Let_def)
+  from ADistIndep.prems(1) l1 have vm1: "sym_vmap_wf (length laws1) vm"
     unfolding sym_vmap_wf_def using sym_val_has_type_mono by blast
   have wf_st1: "wf_state (sem_sym_vmap id vm) (table_of_laws L laws1)"
     by (rule wf_state_sem_sym_vmap[OF wfl vm1])
-  obtain a' \<Sigma>2 where com: "commit_assign_scalar (interp_expr L e) (table_of_laws L laws1) (sem_sym_scalar id s) = (a', \<Sigma>2)"
-    by (cases "commit_assign_scalar (interp_expr L e) (table_of_laws L laws1) (sem_sym_scalar id s)") auto
-  have l2_and_ts': "length laws1 \<le> length laws2 \<and> sym_scalar_has_type (length laws2) s' \<alpha>"
-  proof (cases "is_ast_var_or_dist e")
-    case True
-    with rep_sym ts show ?thesis by simp
-  next
-    case False
-    with rep_sym sym_reprep_scalar_type[OF ts] show ?thesis by simp
+  let ?s2 = "fresh_inst (table_of_laws L laws1)"
+  let ?\<Sigma>2' = "(table_of_laws L laws1)(?s2 \<mapsto> out_law (table_of_laws L laws1) (SRV (eval_sym_err id s)))"
+  let ?a2 = "SRV (proj_inst ?s2)"
+  have rep2: "fresh_scalar_inst (table_of_laws L laws1) (sem_sym_scalar id s) = (?a2, ?\<Sigma>2')"
+    by (simp add: sem_s Let_def)
+  have all_\<zeta>: "((sem_sym_vmap id vm)(\<zeta> \<mapsto> ?v), ?\<Sigma>1') \<approx>
+               ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv), table_of_laws L laws') \<and>
+               wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> ?v)) ?\<Sigma>1' \<and>
+               wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv)) (table_of_laws L laws')"
+    if zn: "\<zeta> \<notin> dom vm" for \<zeta>
+  proof -
+    from fin_vm have "finite (insert \<zeta> (dom vm))" by simp
+    from ex_fresh_vname[OF this] obtain \<zeta>a where zan: "\<zeta>a \<notin> dom vm" and zaz: "\<zeta>a \<noteq> \<zeta>" by auto
+    from all1[rule_format, OF zan]
+    have eq_a: "((sem_sym_vmap id vm)(\<zeta>a \<mapsto> v1), \<Sigma>1) \<approx>
+                ((sem_sym_vmap id vm)(\<zeta>a \<mapsto> sem_sym_val id (SymScalar s)), table_of_laws L laws1)"
+      and wf1_a: "wf_state ((sem_sym_vmap id vm)(\<zeta>a \<mapsto> v1)) \<Sigma>1"
+      and wf2_a: "wf_state ((sem_sym_vmap id vm)(\<zeta>a \<mapsto> sem_sym_val id (SymScalar s))) (table_of_laws L laws1)"
+      by blast+
+    have h1a: "((sem_sym_vmap id vm)(\<zeta>a \<mapsto> v1)) \<zeta>a = Some (VScalar (SRV X1))" using v1_eq by simp
+    have h2a: "((sem_sym_vmap id vm)(\<zeta>a \<mapsto> sem_sym_val id (SymScalar s))) \<zeta>a = Some (VScalar (SRV (eval_sym_err id s)))"
+      using sem_s by simp
+    from zn zaz have zn_a: "\<zeta> \<notin> dom ((sem_sym_vmap id vm)(\<zeta>a \<mapsto> v1))" by simp
+    from A3_dist_indep_step[OF wf1_a wf2_a eq_a h1a h2a zn_a refl refl refl refl]
+    have eq_step: "((sem_sym_vmap id vm)(\<zeta>a \<mapsto> v1, \<zeta> \<mapsto> ?v), ?\<Sigma>1') \<approx>
+                   ((sem_sym_vmap id vm)(\<zeta>a \<mapsto> sem_sym_val id (SymScalar s), \<zeta> \<mapsto> VScalar ?a2), ?\<Sigma>2')"
+      and wf1_s: "wf_state ((sem_sym_vmap id vm)(\<zeta>a \<mapsto> v1, \<zeta> \<mapsto> ?v)) ?\<Sigma>1'"
+      and wf2_s: "wf_state ((sem_sym_vmap id vm)(\<zeta>a \<mapsto> sem_sym_val id (SymScalar s), \<zeta> \<mapsto> VScalar ?a2)) ?\<Sigma>2'"
+      by blast+
+    have vm_za: "vm \<zeta>a = None" using zan by (cases "vm \<zeta>a") auto
+    have u1: "(((sem_sym_vmap id vm)(\<zeta>a \<mapsto> v1, \<zeta> \<mapsto> ?v))(\<zeta>a := None)) = (sem_sym_vmap id vm)(\<zeta> \<mapsto> ?v)"
+      and u2: "(((sem_sym_vmap id vm)(\<zeta>a \<mapsto> sem_sym_val id (SymScalar s), \<zeta> \<mapsto> VScalar ?a2))(\<zeta>a := None)) =
+               (sem_sym_vmap id vm)(\<zeta> \<mapsto> VScalar ?a2)"
+      using zaz vm_za by (intro ext; auto simp: fun_upd_def sem_sym_vmap_def)+
+    from A2_forgetting[OF wf1_s wf2_s eq_step, of \<zeta>a, unfolded u1 u2]
+    have eq12: "((sem_sym_vmap id vm)(\<zeta> \<mapsto> ?v), ?\<Sigma>1') \<approx> ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VScalar ?a2), ?\<Sigma>2')"
+      and wf1_f: "wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> ?v)) ?\<Sigma>1'" by blast+
+    from sym_reprep_scalar_sound[OF wfl wf_st1 sub_s srep rep2, of \<zeta>]
+    have eq23: "((sem_sym_vmap id vm)(\<zeta> \<mapsto> VScalar (sem_sym_scalar id s')), table_of_laws L laws') \<approx>
+                ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VScalar ?a2), ?\<Sigma>2')"
+      and wf2_f: "wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VScalar (sem_sym_scalar id s'))) (table_of_laws L laws')"
+      by blast+
+    from eq12 eq23 wf1_f wf2_f sv_eq show ?thesis by (simp add: obs_equiv_def)
   qed
-  then have l2: "length laws1 \<le> length laws2" and ts': "sym_scalar_has_type (length laws2) s' \<alpha>" by blast+
-  from vm1 l2 have vm2: "sym_vmap_wf (length laws2) vm"
+  have wft': "wf_table ?\<Sigma>1'" using all_\<zeta>[OF z0n] unfolding wf_state_def by blast
+  have all_\<zeta>': "\<forall>\<zeta>. \<zeta> \<notin> dom vm \<longrightarrow>
+                ((sem_sym_vmap id vm)(\<zeta> \<mapsto> ?v), ?\<Sigma>1') \<approx>
+                ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv), table_of_laws L laws') \<and>
+                wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> ?v)) ?\<Sigma>1' \<and>
+                wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv)) (table_of_laws L laws')"
+    using all_\<zeta> by blast
+  from l1 l2 have l12: "length laws \<le> length laws'" by simp
+  from t_eq sv_eq ts' have t_sv: "sym_val_has_type (length laws') sv \<tau>" by simp
+  from l12 t_sv de_indep wft' all_\<zeta>'
+  show ?case by (intro conjI exI[of _ ?v] exI[of _ ?\<Sigma>1'])
+next
+  case (AEOp bop e1 e2)
+  from AEOp.prems(2) obtain \<tau>1 sv1 laws1 \<tau>2 sv2 where
+    r1: "sym_eval_ast_expr vm laws e1 = Some (\<tau>1, sv1, laws1)" and
+    r2: "sym_eval_ast_expr vm laws1 e2 = Some (\<tau>2, sv2, laws')" and
+    rop: "sym_op_val \<tau>1 sv1 bop \<tau>2 sv2 = Some (\<tau>, sv)"
+    by (auto split: option.splits prod.splits)
+  from AEOp.IH(1)[OF AEOp.prems(1) r1] obtain v1 \<Sigma>1 where
+    l1: "length laws \<le> length laws1" and t1: "sym_val_has_type (length laws1) sv1 \<tau>1" and
+    de1: "denote_e (sem_sym_vmap id vm) (table_of_laws L laws) (interp_expr L e1) = Some (v1, \<Sigma>1)" and
+    wft1: "wf_table \<Sigma>1" and
+    all1: "\<forall>\<zeta>. \<zeta> \<notin> dom vm \<longrightarrow>
+             ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v1), \<Sigma>1) \<approx>
+             ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv1), table_of_laws L laws1) \<and>
+             wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v1)) \<Sigma>1 \<and>
+             wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv1)) (table_of_laws L laws1)"
+    by blast
+  from AEOp.prems(1) l1 have vm1: "sym_vmap_wf (length laws1) vm"
     unfolding sym_vmap_wf_def using sym_val_has_type_mono by blast
-  have wf_st2: "wf_state (sem_sym_vmap id vm) (table_of_laws L laws2)"
-    by (rule wf_state_sem_sym_vmap[OF wfl vm2])
-  have head_eq: "((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a'), \<Sigma>2) \<approx>
-                 ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar (sem_sym_scalar id s')), table_of_laws L laws2) \<and>
-                 wf_state ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a')) \<Sigma>2 \<and>
-                 wf_state ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar (sem_sym_scalar id s'))) (table_of_laws L laws2)"
-    if z1: "\<zeta>1 \<notin> dom vm" for \<zeta>1
-  proof (cases "is_ast_var_or_dist e")
-    case True
-    with rep_sym com have a'e: "a' = sem_sym_scalar id s'" and s2e: "\<Sigma>2 = table_of_laws L laws2"
-      by (auto simp: commit_assign_scalar_def)
-    have wf_s': "wf_val (VScalar (sem_sym_scalar id s')) \<and>
-                 reads_only_val (dom (table_of_laws L laws2)) (VScalar (sem_sym_scalar id s'))"
-      using val_has_type_imp_wf[OF sym_val_has_type_val_has_type[of laws2 "SymScalar s'" "TScalar \<alpha>" L]] ts'
-      by simp
-    from wf_state_upd[OF wf_st2, where x=\<zeta>1 and v="VScalar (sem_sym_scalar id s')"] wf_s' a'e s2e
-    show ?thesis by (simp add: obs_equiv_def)
-  next
-    case False
-    with rep_sym com have srep: "sym_reprep_scalar s laws1 = (s', laws2)"
-      and rep: "reprep_scalar (table_of_laws L laws1) (sem_sym_scalar id s) = (a', \<Sigma>2)"
-      by (auto simp: commit_assign_scalar_def)
-    have sub_s: "sym_leaves s \<subseteq> {..<length laws1}"
-      using ts by (cases \<alpha>) (auto simp: sym_has_leaf_iff)
-    from sym_reprep_scalar_sound[OF wfl wf_st1 sub_s srep rep, of \<zeta>1]
-    show ?thesis by (simp add: obs_equiv_def)
-  qed
-  show ?case
-  proof (cases "es' = []")
-    case True
-    with rest eqs have l'_eq: "laws' = laws2" and \<alpha>s'_eq: "\<alpha>s' = []" and ss'_eq: "ss' = []" by simp_all
-    from de com True have dv: "denote_vec_assign (sem_sym_vmap id vm) (table_of_laws L laws) (map (interp_expr L) (e # es')) = Some ([a'], \<Sigma>2)"
-      by simp
-    have wft2: "wf_table \<Sigma>2"
-    proof -
-      from Cons.prems(2) have "finite (dom vm)" unfolding sym_vmap_wf_def by simp
-      from ex_fresh_vname[of "dom vm"] this obtain \<zeta>0 where "\<zeta>0 \<notin> dom vm" by blast
-      from head_eq[OF this] show ?thesis unfolding wf_state_def by blast
-    qed
-    have all_\<zeta>: "((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec [a']), \<Sigma>2) \<approx>
-                 ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss)), table_of_laws L laws') \<and>
-                 wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec [a'])) \<Sigma>2 \<and>
-                 wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss))) (table_of_laws L laws')"
-      if zn: "\<zeta> \<notin> dom vm" for \<zeta>
-    proof -
-      from Cons.prems(2) have "finite (dom vm)" unfolding sym_vmap_wf_def by simp
-      from ex_fresh_vname[of "insert \<zeta> (dom vm)"] this obtain \<zeta>0 where
-        z0n: "\<zeta>0 \<notin> dom vm" and z0ne: "\<zeta>0 \<noteq> \<zeta>" by auto
-      from head_eq[OF z0n] obtain eq0 wf10 wf20 where
-        eq0: "((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> VScalar a'), \<Sigma>2) \<approx>
-              ((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> VScalar (sem_sym_scalar id s')), table_of_laws L laws2)"
-        and wf10: "wf_state ((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> VScalar a')) \<Sigma>2"
-        and wf20: "wf_state ((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> VScalar (sem_sym_scalar id s'))) (table_of_laws L laws2)"
-        by blast
-      have zn': "\<zeta> \<notin> dom ((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> VScalar a'))" using zn z0ne by simp
-      have h10: "((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> VScalar a')) \<zeta>0 = Some (VScalar a')"
-        and h20: "((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> VScalar (sem_sym_scalar id s'))) \<zeta>0 = Some (VScalar (sem_sym_scalar id s'))"
-        by simp_all
-      from A2_singleton_vec[OF wf10 wf20 eq0 h10 h20 zn']
-      have eq1: "((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> VScalar a', \<zeta> \<mapsto> VVec [a']), \<Sigma>2) \<approx>
-                 ((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> VScalar (sem_sym_scalar id s'), \<zeta> \<mapsto> VVec [sem_sym_scalar id s']), table_of_laws L laws2)"
-        and wf11: "wf_state ((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> VScalar a', \<zeta> \<mapsto> VVec [a'])) \<Sigma>2"
-        and wf21: "wf_state ((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> VScalar (sem_sym_scalar id s'), \<zeta> \<mapsto> VVec [sem_sym_scalar id s'])) (table_of_laws L laws2)"
-        by blast+
-      have vm_z0: "vm \<zeta>0 = None" using z0n by (cases "vm \<zeta>0") auto
-      have u1: "(((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> VScalar a', \<zeta> \<mapsto> VVec [a']))(\<zeta>0 := None)) = (sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec [a'])"
-        and u2: "(((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> VScalar (sem_sym_scalar id s'), \<zeta> \<mapsto> VVec [sem_sym_scalar id s']))(\<zeta>0 := None)) =
-                 (sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec [sem_sym_scalar id s'])"
-        using z0ne vm_z0 by (intro ext; auto simp: fun_upd_def sem_sym_vmap_def)+
-      from A2_forgetting[OF wf11 wf21 eq1, of \<zeta>0] u1 u2 eqs ss'_eq l'_eq
-      show ?thesis by simp
-    qed
-    from l1 l2 l'_eq eqs \<alpha>s'_eq ss'_eq ts' dv wft2 all_\<zeta> show ?thesis
-      by (simp add: id_def fun_upd_def)
-  next
-    case False
-    from Cons.prems(2) have fin_vm: "finite (dom vm)" unfolding sym_vmap_wf_def by simp
-    have step_for:
-      "\<exists>as'' \<Sigma>''.
-         denote_vec_assign (sem_sym_vmap id vm) \<Sigma>2 (map (interp_expr L) es') = Some (as'', \<Sigma>'') \<and>
-         wf_table \<Sigma>'' \<and>
-         (\<forall>\<zeta>. \<zeta> \<notin> insert \<zeta>1 (dom vm) \<longrightarrow>
-              ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (a' # as'')), \<Sigma>'') \<approx>
-              ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (sem_sym_scalar id s' # map (sem_sym_scalar id) ss')), table_of_laws L laws') \<and>
-              wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (a' # as''))) \<Sigma>'' \<and>
-              wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (sem_sym_scalar id s' # map (sem_sym_scalar id) ss'))) (table_of_laws L laws')) \<and>
-         length laws2 \<le> length laws' \<and> ss' \<noteq> [] \<and> list_all2 (sym_scalar_has_type (length laws')) ss' \<alpha>s'"
-      if z1n: "\<zeta>1 \<notin> dom vm" for \<zeta>1
-    proof -
-      let ?vm1 = "vm(\<zeta>1 \<mapsto> (TScalar \<alpha>, SymScalar s'))"
-      from vm2 ts' fin_vm have wfv1: "sym_vmap_wf (length laws2) ?vm1"
-        unfolding sym_vmap_wf_def by auto
-      from sym_eval_vec_assign_upd_fresh[OF rest z1n]
-      have rest1: "sym_eval_vec_assign ?vm1 laws2 es' = Some (\<alpha>s', ss', laws')" .
-      from Cons.IH[OF False wfv1 rest1]
-      have l3: "length laws2 \<le> length laws'" and ne_ss': "ss' \<noteq> []"
-        and l2_ss': "list_all2 (sym_scalar_has_type (length laws')) ss' \<alpha>s'"
-        and ex_rest: "\<exists>as' \<Sigma>2'. denote_vec_assign (sem_sym_vmap id ?vm1) (table_of_laws L laws2) (map (interp_expr L) es') = Some (as', \<Sigma>2') \<and>
-                                 wf_table \<Sigma>2' \<and>
-                                 (\<forall>\<zeta>. \<zeta> \<notin> dom ?vm1 \<longrightarrow>
-                                      ((sem_sym_vmap id ?vm1)(\<zeta> \<mapsto> VVec as'), \<Sigma>2') \<approx>
-                                      ((sem_sym_vmap id ?vm1)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss')), table_of_laws L laws') \<and>
-                                      wf_state ((sem_sym_vmap id ?vm1)(\<zeta> \<mapsto> VVec as')) \<Sigma>2' \<and>
-                                      wf_state ((sem_sym_vmap id ?vm1)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss'))) (table_of_laws L laws'))"
-        by blast+
-      from ex_rest obtain as' \<Sigma>2' where
-        dv1: "denote_vec_assign (sem_sym_vmap id ?vm1) (table_of_laws L laws2) (map (interp_expr L) es') = Some (as', \<Sigma>2')"
-        and all_rest: "\<forall>\<zeta>. \<zeta> \<notin> dom ?vm1 \<longrightarrow>
-          ((sem_sym_vmap id ?vm1)(\<zeta> \<mapsto> VVec as'), \<Sigma>2') \<approx>
-          ((sem_sym_vmap id ?vm1)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss')), table_of_laws L laws') \<and>
-          wf_state ((sem_sym_vmap id ?vm1)(\<zeta> \<mapsto> VVec as')) \<Sigma>2' \<and>
-          wf_state ((sem_sym_vmap id ?vm1)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss'))) (table_of_laws L laws')"
-        by blast
-      have sem_vm1: "sem_sym_vmap id ?vm1 = (sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar (sem_sym_scalar id s'))"
-        by (intro ext) (auto simp: sem_sym_vmap_def fun_upd_def)
-      from head_eq[OF z1n]
-      have eq_h: "((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a'), \<Sigma>2) \<approx> (sem_sym_vmap id ?vm1, table_of_laws L laws2)"
-        and wf_h1: "wf_state ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a')) \<Sigma>2"
-        and wf_h2: "wf_state (sem_sym_vmap id ?vm1) (table_of_laws L laws2)"
-        using sem_vm1 by simp_all
-      from A4_eval_vec_assign_abs[OF _ wf_h1 wf_h2 eq_h, of "map (interp_expr L) es'"] False
-      have abs: "abs_ok (\<lambda>\<eta> \<Sigma>. denote_vec_assign \<eta> \<Sigma> (map (interp_expr L) es')) VVec
-                        ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a')) \<Sigma>2 (sem_sym_vmap id ?vm1) (table_of_laws L laws2)"
-        by simp
-      from abs[unfolded abs_ok_def] dv1 obtain as'' \<Sigma>'' where
-        dv_a': "denote_vec_assign ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a')) \<Sigma>2 (map (interp_expr L) es') = Some (as'', \<Sigma>'')"
-        by blast
-      have names_agree: "denote_vec_assign ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a')) \<Sigma>2 (map (interp_expr L) es') =
-                         denote_vec_assign (sem_sym_vmap id vm) \<Sigma>2 (map (interp_expr L) es')"
-      proof (rule denote_vec_assign_names_agree, intro ballI)
-        fix ex y assume "ex \<in> set (map (interp_expr L) es')" "y \<in> expr_names ex"
-        then obtain e0 where "e0 \<in> set es'" "y \<in> expr_names (interp_expr L e0)" by auto
-        with sym_eval_vec_assign_names[OF rest, of L] z1n have "y \<noteq> \<zeta>1" by auto
-        then show "((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a')) y = (sem_sym_vmap id vm) y" by simp
-      qed
-      from dv_a' names_agree have dv_base: "denote_vec_assign (sem_sym_vmap id vm) \<Sigma>2 (map (interp_expr L) es') = Some (as'', \<Sigma>'')" by simp
-      have wft_full: "wf_table \<Sigma>''"
-      proof -
-        from fin_vm have "finite (insert \<zeta>1 (dom vm))" by simp
-        from ex_fresh_vname[OF this] obtain \<zeta>2 where z2n: "\<zeta>2 \<notin> dom ?vm1" by auto
-        have z2n_a': "\<zeta>2 \<notin> dom ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a'))" using z2n by simp
-        from abs[unfolded abs_ok_def, THEN conjunct2, rule_format, OF dv_a' dv1 z2n_a']
-        show ?thesis unfolding wf_state_def by blast
-      qed
-      have all_sub: "((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (a' # as'')), \<Sigma>'') \<approx>
-                     ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (sem_sym_scalar id s' # map (sem_sym_scalar id) ss')), table_of_laws L laws') \<and>
-                     wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (a' # as''))) \<Sigma>'' \<and>
-                     wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (sem_sym_scalar id s' # map (sem_sym_scalar id) ss'))) (table_of_laws L laws')"
-        if zn: "\<zeta> \<notin> insert \<zeta>1 (dom vm)" for \<zeta>
-      proof -
-        from fin_vm have "finite (insert \<zeta> (insert \<zeta>1 (dom vm)))" by simp
-        from ex_fresh_vname[OF this] obtain \<zeta>2 where
-          z2n: "\<zeta>2 \<notin> dom ?vm1" and z2z: "\<zeta>2 \<noteq> \<zeta>" and z21: "\<zeta>2 \<noteq> \<zeta>1" by auto
-        have z2n_a': "\<zeta>2 \<notin> dom ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a'))" using z2n by simp
-        from abs[unfolded abs_ok_def, THEN conjunct2, rule_format, OF dv_a' dv1 z2n_a']
-        have eq_step1: "((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a', \<zeta>2 \<mapsto> VVec as''), \<Sigma>'') \<approx>
-                        ((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> VVec as'), \<Sigma>2')"
-          and wf1_s1: "wf_state ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a', \<zeta>2 \<mapsto> VVec as'')) \<Sigma>''"
-          and wf2_s1: "wf_state ((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> VVec as')) \<Sigma>2'" by blast+
-        from all_rest[rule_format, OF z2n]
-        have eq_step2: "((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> VVec as'), \<Sigma>2') \<approx>
-                        ((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> VVec (map (sem_sym_scalar id) ss')), table_of_laws L laws')"
-          and wf2_s2: "wf_state ((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> VVec (map (sem_sym_scalar id) ss'))) (table_of_laws L laws')"
-          by blast+
-        from eq_step1 eq_step2
-        have eq_comb: "((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a', \<zeta>2 \<mapsto> VVec as''), \<Sigma>'') \<approx>
-                       ((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> VVec (map (sem_sym_scalar id) ss')), table_of_laws L laws')"
-          by (simp add: obs_equiv_def)
-        from zn z2z have z_dom: "\<zeta> \<notin> dom ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a', \<zeta>2 \<mapsto> VVec as''))"
-          by simp
-        have h1a: "((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a', \<zeta>2 \<mapsto> VVec as'')) \<zeta>1 = Some (VScalar a')"
-          and h2a: "((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> VVec (map (sem_sym_scalar id) ss'))) \<zeta>1 = Some (VScalar (sem_sym_scalar id s'))"
-          and h1b: "((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a', \<zeta>2 \<mapsto> VVec as'')) \<zeta>2 = Some (VVec as'')"
-          and h2b: "((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> VVec (map (sem_sym_scalar id) ss'))) \<zeta>2 = Some (VVec (map (sem_sym_scalar id) ss'))"
-          using z21 sem_vm1 by simp_all
-        from A2_cons_vec[OF wf1_s1 wf2_s2 eq_comb h1a h2a h1b h2b z_dom]
-        have eq_c: "((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a', \<zeta>2 \<mapsto> VVec as'', \<zeta> \<mapsto> VVec (a' # as'')), \<Sigma>'') \<approx>
-                    ((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> VVec (map (sem_sym_scalar id) ss'), \<zeta> \<mapsto> VVec (sem_sym_scalar id s' # map (sem_sym_scalar id) ss')), table_of_laws L laws')"
-          and wf1_c: "wf_state ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a', \<zeta>2 \<mapsto> VVec as'', \<zeta> \<mapsto> VVec (a' # as''))) \<Sigma>''"
-          and wf2_c: "wf_state ((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> VVec (map (sem_sym_scalar id) ss'), \<zeta> \<mapsto> VVec (sem_sym_scalar id s' # map (sem_sym_scalar id) ss'))) (table_of_laws L laws')"
-          by blast+
-        from A2_forgetting[OF wf1_c wf2_c eq_c, of \<zeta>2]
-        have eq_f1: "(((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a', \<zeta>2 \<mapsto> VVec as'', \<zeta> \<mapsto> VVec (a' # as'')))(\<zeta>2 := None), \<Sigma>'') \<approx>
-                     (((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> VVec (map (sem_sym_scalar id) ss'), \<zeta> \<mapsto> VVec (sem_sym_scalar id s' # map (sem_sym_scalar id) ss')))(\<zeta>2 := None), table_of_laws L laws')"
-          and wf1_f1: "wf_state (((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a', \<zeta>2 \<mapsto> VVec as'', \<zeta> \<mapsto> VVec (a' # as'')))(\<zeta>2 := None)) \<Sigma>''"
-          and wf2_f1: "wf_state (((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> VVec (map (sem_sym_scalar id) ss'), \<zeta> \<mapsto> VVec (sem_sym_scalar id s' # map (sem_sym_scalar id) ss')))(\<zeta>2 := None)) (table_of_laws L laws')"
-          by blast+
-        have vm_z1: "vm \<zeta>1 = None" and vm_z2: "vm \<zeta>2 = None"
-          using z1n z2n by (cases "vm \<zeta>1"; cases "vm \<zeta>2"; auto)+
-        have r1: "((((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a', \<zeta>2 \<mapsto> VVec as'', \<zeta> \<mapsto> VVec (a' # as'')))(\<zeta>2 := None))(\<zeta>1 := None)) =
-                  (sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (a' # as''))"
-          and r2: "((((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> VVec (map (sem_sym_scalar id) ss'), \<zeta> \<mapsto> VVec (sem_sym_scalar id s' # map (sem_sym_scalar id) ss')))(\<zeta>2 := None))(\<zeta>1 := None)) =
-                   (sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (sem_sym_scalar id s' # map (sem_sym_scalar id) ss'))"
-          using vm_z1 vm_z2 z21 z2z zn sem_vm1 by (intro ext; auto simp: fun_upd_def sem_sym_vmap_def)+
-        from A2_forgetting[OF wf1_f1 wf2_f1 eq_f1, of \<zeta>1, unfolded r1 r2]
-        show ?thesis .
-      qed
-      from dv_base wft_full all_sub l3 ne_ss' l2_ss' show ?thesis by blast
-    qed
-    from ex_fresh_vname[OF fin_vm] obtain \<zeta>0 where z0n: "\<zeta>0 \<notin> dom vm" by blast
-    from step_for[OF z0n] obtain as_r \<Sigma>_r where
-      dv_base: "denote_vec_assign (sem_sym_vmap id vm) \<Sigma>2 (map (interp_expr L) es') = Some (as_r, \<Sigma>_r)"
-      and wft_r: "wf_table \<Sigma>_r" and l3: "length laws2 \<le> length laws'"
-      and ne_ss': "ss' \<noteq> []" and l2_ss': "list_all2 (sym_scalar_has_type (length laws')) ss' \<alpha>s'"
+  from AEOp.prems(1) have fin_vm: "finite (dom vm)" unfolding sym_vmap_wf_def by simp
+  have step_e2:
+    "\<exists>v2 \<Sigma>2 v.
+       denote_e (sem_sym_vmap id vm) \<Sigma>1 (interp_expr L e2) = Some (v2, \<Sigma>2) \<and>
+       op_val v1 bop v2 = Some v \<and>
+       wf_table \<Sigma>2 \<and>
+       length laws1 \<le> length laws' \<and> sym_val_has_type (length laws') sv2 \<tau>2 \<and>
+       (\<forall>\<zeta>. \<zeta> \<notin> {\<zeta>1, \<zeta>2} \<union> dom vm \<longrightarrow>
+            ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v), \<Sigma>2) \<approx>
+            ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv), table_of_laws L laws') \<and>
+            wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v)) \<Sigma>2 \<and>
+            wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv)) (table_of_laws L laws'))"
+    if z1n: "\<zeta>1 \<notin> dom vm" and z2n: "\<zeta>2 \<notin> insert \<zeta>1 (dom vm)" for \<zeta>1 \<zeta>2
+  proof -
+    let ?vm1 = "vm(\<zeta>1 \<mapsto> (\<tau>1, sv1))"
+    from vm1 t1 fin_vm have wfv1: "sym_vmap_wf (length laws1) ?vm1"
+      unfolding sym_vmap_wf_def by auto
+    from sym_eval_ast_expr_upd_fresh[OF r2 z1n]
+    have r2_1: "sym_eval_ast_expr ?vm1 laws1 e2 = Some (\<tau>2, sv2, laws')" .
+    from AEOp.IH(2)[OF wfv1 r2_1] obtain v2_sym \<Sigma>2_sym where
+      l2: "length laws1 \<le> length laws'" and t2: "sym_val_has_type (length laws') sv2 \<tau>2" and
+      de2_sym: "denote_e (sem_sym_vmap id ?vm1) (table_of_laws L laws1) (interp_expr L e2) = Some (v2_sym, \<Sigma>2_sym)" and
+      all2: "\<forall>\<zeta>. \<zeta> \<notin> dom ?vm1 \<longrightarrow>
+               ((sem_sym_vmap id ?vm1)(\<zeta> \<mapsto> v2_sym), \<Sigma>2_sym) \<approx>
+               ((sem_sym_vmap id ?vm1)(\<zeta> \<mapsto> sem_sym_val id sv2), table_of_laws L laws') \<and>
+               wf_state ((sem_sym_vmap id ?vm1)(\<zeta> \<mapsto> v2_sym)) \<Sigma>2_sym \<and>
+               wf_state ((sem_sym_vmap id ?vm1)(\<zeta> \<mapsto> sem_sym_val id sv2)) (table_of_laws L laws')"
       by blast
-    from de com dv_base have dv_full: "denote_vec_assign (sem_sym_vmap id vm) (table_of_laws L laws) (map (interp_expr L) (e # es')) = Some (a' # as_r, \<Sigma>_r)"
-      by simp
-    have all_\<zeta>: "((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (a' # as_r)), \<Sigma>_r) \<approx>
-                 ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss)), table_of_laws L laws') \<and>
-                 wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (a' # as_r))) \<Sigma>_r \<and>
-                 wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss))) (table_of_laws L laws')"
-      if zn: "\<zeta> \<notin> dom vm" for \<zeta>
+    have sem_vm1: "sem_sym_vmap id ?vm1 = (sem_sym_vmap id vm)(\<zeta>1 \<mapsto> sem_sym_val id sv1)"
+      by (intro ext) (auto simp: sem_sym_vmap_def fun_upd_def)
+    from all1[rule_format, OF z1n] sem_vm1
+    have eq_1: "((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> v1), \<Sigma>1) \<approx> (sem_sym_vmap id ?vm1, table_of_laws L laws1)"
+      and wf_1a: "wf_state ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> v1)) \<Sigma>1"
+      and wf_1b: "wf_state (sem_sym_vmap id ?vm1) (table_of_laws L laws1)" by simp_all
+    from A3_expr_abstraction(1)[OF wf_1a wf_1b eq_1, of "interp_expr L e2"] de2_sym
+    obtain v2 \<Sigma>2 where de2_upd: "denote_e ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> v1)) \<Sigma>1 (interp_expr L e2) = Some (v2, \<Sigma>2)"
+      by auto
+    have req: "restrict_env (dom vm) ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> v1)) = restrict_env (dom vm) (sem_sym_vmap id vm)"
+      using z1n by (intro ext) (auto simp: restrict_env_def)
+    from sym_eval_ast_expr_names[OF r2, of L]
+    have r2_names: "expr_names (interp_expr L e2) \<subseteq> dom vm" .
+    from denote_e_restrict_env[OF r2_names, of "(sem_sym_vmap id vm)(\<zeta>1 \<mapsto> v1)" \<Sigma>1]
+         denote_e_restrict_env[OF r2_names, of "sem_sym_vmap id vm" \<Sigma>1] req de2_upd
+    have de2: "denote_e (sem_sym_vmap id vm) \<Sigma>1 (interp_expr L e2) = Some (v2, \<Sigma>2)" by simp
+    have z2_n1: "\<zeta>2 \<notin> dom ?vm1" and z2_na: "\<zeta>2 \<notin> dom ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> v1))" using z2n by simp_all
+    from A3_expr_abstraction(2)[OF wf_1a wf_1b eq_1 de2_upd de2_sym z2_na]
+    have eq_2a: "((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> v1, \<zeta>2 \<mapsto> v2), \<Sigma>2) \<approx> ((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> v2_sym), \<Sigma>2_sym)"
+      and wf_2a: "wf_state ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> v1, \<zeta>2 \<mapsto> v2)) \<Sigma>2" by blast+
+    from all2[rule_format, OF z2_n1] sem_vm1
+    have eq_2b: "((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> v2_sym), \<Sigma>2_sym) \<approx>
+                 ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> sem_sym_val id sv1, \<zeta>2 \<mapsto> sem_sym_val id sv2), table_of_laws L laws')"
+      and wf_2b: "wf_state ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> sem_sym_val id sv1, \<zeta>2 \<mapsto> sem_sym_val id sv2)) (table_of_laws L laws')"
+      by simp_all
+    from eq_2a eq_2b
+    have eq_comb: "((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> v1, \<zeta>2 \<mapsto> v2), \<Sigma>2) \<approx>
+                   ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> sem_sym_val id sv1, \<zeta>2 \<mapsto> sem_sym_val id sv2), table_of_laws L laws')"
+      by (simp add: obs_equiv_def)
+    from sym_op_val_sound[OF rop sym_val_has_type_mono[OF t1 l2] t2, of id]
+    have opv2: "op_val (sem_sym_val id sv1) bop (sem_sym_val id sv2) = Some (sem_sym_val id sv)" by blast
+    have z12_ne: "\<zeta>1 \<noteq> \<zeta>2" using z2n by auto
+    have h11: "((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> v1, \<zeta>2 \<mapsto> v2)) \<zeta>1 = Some v1"
+      and h12: "((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> sem_sym_val id sv1, \<zeta>2 \<mapsto> sem_sym_val id sv2)) \<zeta>1 = Some (sem_sym_val id sv1)"
+      and h21: "((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> v1, \<zeta>2 \<mapsto> v2)) \<zeta>2 = Some v2"
+      and h22: "((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> sem_sym_val id sv1, \<zeta>2 \<mapsto> sem_sym_val id sv2)) \<zeta>2 = Some (sem_sym_val id sv2)"
+      using z12_ne by simp_all
+    from fin_vm have "finite ({\<zeta>1, \<zeta>2} \<union> dom vm)" by simp
+    from ex_fresh_vname[OF this] obtain \<zeta>3 where z3n: "\<zeta>3 \<notin> dom ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> v1, \<zeta>2 \<mapsto> v2))" by auto
+    from A3_op_val_computing(1)[OF wf_2a wf_2b eq_comb h11 h12 h21 h22 z3n, of bop] opv2
+    obtain v where opv1: "op_val v1 bop v2 = Some v" by auto
+    have wft2: "wf_table \<Sigma>2" using wf_2a unfolding wf_state_def by simp
+    have all_sub: "((sem_sym_vmap id vm)(\<zeta> \<mapsto> v), \<Sigma>2) \<approx>
+                   ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv), table_of_laws L laws') \<and>
+                   wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v)) \<Sigma>2 \<and>
+                   wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv)) (table_of_laws L laws')"
+      if zn: "\<zeta> \<notin> {\<zeta>1, \<zeta>2} \<union> dom vm" for \<zeta>
     proof -
-      from fin_vm have "finite (insert \<zeta> (dom vm))" by simp
-      from ex_fresh_vname[OF this] obtain \<zeta>1 where z1n: "\<zeta>1 \<notin> dom vm" and z1z: "\<zeta>1 \<noteq> \<zeta>" by auto
-      from step_for[OF z1n] obtain as'' \<Sigma>'' where
-        dv1: "denote_vec_assign (sem_sym_vmap id vm) \<Sigma>2 (map (interp_expr L) es') = Some (as'', \<Sigma>'')"
-        and all_sub: "\<forall>\<zeta>. \<zeta> \<notin> insert \<zeta>1 (dom vm) \<longrightarrow>
-              ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (a' # as'')), \<Sigma>'') \<approx>
-              ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (sem_sym_scalar id s' # map (sem_sym_scalar id) ss')), table_of_laws L laws') \<and>
-              wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (a' # as''))) \<Sigma>'' \<and>
-              wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (sem_sym_scalar id s' # map (sem_sym_scalar id) ss'))) (table_of_laws L laws')"
-        by blast
-      from dv1 dv_base have "as'' = as_r" "\<Sigma>'' = \<Sigma>_r" by simp_all
-      with all_sub[rule_format, of \<zeta>] zn z1z eqs show ?thesis by simp
+      from zn have zn': "\<zeta> \<notin> dom ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> v1, \<zeta>2 \<mapsto> v2))" by simp
+      from A3_op_val_computing(2)[OF wf_2a wf_2b eq_comb h11 h12 h21 h22 zn' opv1 opv2]
+      have eq_c: "((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> v1, \<zeta>2 \<mapsto> v2, \<zeta> \<mapsto> v), \<Sigma>2) \<approx>
+                  ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> sem_sym_val id sv1, \<zeta>2 \<mapsto> sem_sym_val id sv2, \<zeta> \<mapsto> sem_sym_val id sv), table_of_laws L laws')"
+        and wf1_c: "wf_state ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> v1, \<zeta>2 \<mapsto> v2, \<zeta> \<mapsto> v)) \<Sigma>2"
+        and wf2_c: "wf_state ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> sem_sym_val id sv1, \<zeta>2 \<mapsto> sem_sym_val id sv2, \<zeta> \<mapsto> sem_sym_val id sv)) (table_of_laws L laws')"
+        by blast+
+      from A2_forgetting[OF wf1_c wf2_c eq_c, of \<zeta>2]
+      have eq_f1: "(((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> v1, \<zeta>2 \<mapsto> v2, \<zeta> \<mapsto> v))(\<zeta>2 := None), \<Sigma>2) \<approx>
+                   (((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> sem_sym_val id sv1, \<zeta>2 \<mapsto> sem_sym_val id sv2, \<zeta> \<mapsto> sem_sym_val id sv))(\<zeta>2 := None), table_of_laws L laws')"
+        and wf1_f1: "wf_state (((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> v1, \<zeta>2 \<mapsto> v2, \<zeta> \<mapsto> v))(\<zeta>2 := None)) \<Sigma>2"
+        and wf2_f1: "wf_state (((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> sem_sym_val id sv1, \<zeta>2 \<mapsto> sem_sym_val id sv2, \<zeta> \<mapsto> sem_sym_val id sv))(\<zeta>2 := None)) (table_of_laws L laws')"
+        by blast+
+      have vm_z1: "vm \<zeta>1 = None" and vm_z2: "vm \<zeta>2 = None"
+        using z1n z2n by (cases "vm \<zeta>1"; cases "vm \<zeta>2"; auto)+
+      have r1: "((((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> v1, \<zeta>2 \<mapsto> v2, \<zeta> \<mapsto> v))(\<zeta>2 := None))(\<zeta>1 := None)) =
+                (sem_sym_vmap id vm)(\<zeta> \<mapsto> v)"
+        and r2: "((((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> sem_sym_val id sv1, \<zeta>2 \<mapsto> sem_sym_val id sv2, \<zeta> \<mapsto> sem_sym_val id sv))(\<zeta>2 := None))(\<zeta>1 := None)) =
+                 (sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv)"
+        using vm_z1 vm_z2 z12_ne zn by (intro ext; auto simp: fun_upd_def sem_sym_vmap_def)+
+      from A2_forgetting[OF wf1_f1 wf2_f1 eq_f1, of \<zeta>1, unfolded r1 r2]
+      show ?thesis .
     qed
-    from l1 l2 l3 sym_scalar_has_type_mono[OF ts' l3] l2_ss' eqs dv_full wft_r all_\<zeta>
-    show ?thesis by (simp add: id_def fun_upd_def)
+    have all_sub': "\<forall>\<zeta>. \<zeta> \<notin> {\<zeta>1, \<zeta>2} \<union> dom vm \<longrightarrow>
+                ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v), \<Sigma>2) \<approx>
+                ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv), table_of_laws L laws') \<and>
+                wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v)) \<Sigma>2 \<and>
+                wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv)) (table_of_laws L laws')"
+      using all_sub by blast
+    from de2 opv1 wft2 l2 t2 all_sub'
+    show ?thesis by (intro conjI exI[of _ v2] exI[of _ \<Sigma>2] exI[of _ v])
   qed
+  from ex_fresh_vname[OF fin_vm] obtain \<zeta>1_0 where z1_0: "\<zeta>1_0 \<notin> dom vm" by blast
+  from fin_vm have "finite (insert \<zeta>1_0 (dom vm))" by simp
+  from ex_fresh_vname[OF this] obtain \<zeta>2_0 where z2_0: "\<zeta>2_0 \<notin> insert \<zeta>1_0 (dom vm)" by blast
+  from step_e2[OF z1_0 z2_0] obtain v2 \<Sigma>2 v where
+    de2: "denote_e (sem_sym_vmap id vm) \<Sigma>1 (interp_expr L e2) = Some (v2, \<Sigma>2)" and
+    opv: "op_val v1 bop v2 = Some v" and
+    wft2: "wf_table \<Sigma>2" and
+    l2: "length laws1 \<le> length laws'" and
+    t2: "sym_val_has_type (length laws') sv2 \<tau>2"
+    by blast
+  have all_\<zeta>: "((sem_sym_vmap id vm)(\<zeta> \<mapsto> v), \<Sigma>2) \<approx>
+               ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv), table_of_laws L laws') \<and>
+               wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v)) \<Sigma>2 \<and>
+               wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv)) (table_of_laws L laws')"
+    if zn: "\<zeta> \<notin> dom vm" for \<zeta>
+  proof -
+    from fin_vm have "finite (insert \<zeta> (dom vm))" by simp
+    from ex_fresh_vname[OF this] obtain \<zeta>1 where z1n: "\<zeta>1 \<notin> dom vm" and z1z: "\<zeta>1 \<noteq> \<zeta>" by auto
+    from fin_vm have "finite (insert \<zeta> (insert \<zeta>1 (dom vm)))" by simp
+    from ex_fresh_vname[OF this] obtain \<zeta>2 where z2n: "\<zeta>2 \<notin> insert \<zeta>1 (dom vm)" and z2z: "\<zeta>2 \<noteq> \<zeta>" by auto
+    from step_e2[OF z1n z2n] obtain v2' \<Sigma>2' v' where
+      de2': "denote_e (sem_sym_vmap id vm) \<Sigma>1 (interp_expr L e2) = Some (v2', \<Sigma>2')" and
+      opv': "op_val v1 bop v2' = Some v'" and
+      all_sub: "\<forall>\<zeta>. \<zeta> \<notin> {\<zeta>1, \<zeta>2} \<union> dom vm \<longrightarrow>
+                  ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v'), \<Sigma>2') \<approx>
+                  ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv), table_of_laws L laws') \<and>
+                  wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v')) \<Sigma>2' \<and>
+                  wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv)) (table_of_laws L laws')"
+      by blast
+    from de2 de2' opv opv' have "v2' = v2" "\<Sigma>2' = \<Sigma>2" "v' = v" by simp_all
+    with all_sub[rule_format, of \<zeta>] zn z1z z2z show ?thesis by simp
+  qed
+  from sym_op_val_sound[OF rop sym_val_has_type_mono[OF t1 l2] t2, of id]
+  have t': "sym_val_has_type (length laws') sv \<tau>" by blast
+  from de1 de2 opv have de_full: "denote_e (sem_sym_vmap id vm) (table_of_laws L laws) (interp_expr L (AEOp bop e1 e2)) = Some (v, \<Sigma>2)"
+    by simp
+  have all_\<zeta>': "\<forall>\<zeta>. \<zeta> \<notin> dom vm \<longrightarrow>
+                ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v), \<Sigma>2) \<approx>
+                ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv), table_of_laws L laws') \<and>
+                wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v)) \<Sigma>2 \<and>
+                wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv)) (table_of_laws L laws')"
+    using all_\<zeta> by blast
+  from l1 l2 have l12: "length laws \<le> length laws'" by simp
+  from l12 t' de_full wft2 all_\<zeta>'
+  show ?case by (intro conjI exI[of _ v] exI[of _ \<Sigma>2])
+next
+  case (AEVec es)
+  from AEVec.prems(2) obtain \<alpha>s ss where
+    ne: "es \<noteq> []" and
+    rl: "sym_eval_ast_list vm laws es = Some (\<alpha>s, ss, laws')" and
+    out: "\<tau> = TVec \<alpha>s" "sv = SymVec ss"
+    by (auto split: if_splits option.splits prod.splits)
+  have list_ok:
+    "\<And>vm laws \<alpha>s ss laws'.
+       (\<forall>e \<in> set es. \<forall>vm laws \<tau> sv laws'. sym_vmap_wf (length laws) vm \<longrightarrow>
+          sym_eval_ast_expr vm laws e = Some (\<tau>, sv, laws') \<longrightarrow>
+          length laws \<le> length laws' \<and> sym_val_has_type (length laws') sv \<tau> \<and>
+          (\<exists>v \<Sigma>'. denote_e (sem_sym_vmap id vm) (table_of_laws L laws) (interp_expr L e) = Some (v, \<Sigma>') \<and>
+                   wf_table \<Sigma>' \<and>
+                   (\<forall>\<zeta>. \<zeta> \<notin> dom vm \<longrightarrow>
+                        ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v), \<Sigma>') \<approx>
+                        ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv), table_of_laws L laws') \<and>
+                        wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v)) \<Sigma>' \<and>
+                        wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv)) (table_of_laws L laws')))) \<Longrightarrow>
+       es \<noteq> [] \<Longrightarrow> sym_vmap_wf (length laws) vm \<Longrightarrow>
+       sym_eval_ast_list vm laws es = Some (\<alpha>s, ss, laws') \<Longrightarrow>
+       length laws \<le> length laws' \<and>
+       ss \<noteq> [] \<and> list_all2 (sym_scalar_has_type (length laws')) ss \<alpha>s \<and>
+       (\<exists>as \<Sigma>'. denote_e_list (sem_sym_vmap id vm) (table_of_laws L laws) (map (interp_expr L) es) = Some (as, \<Sigma>') \<and>
+                wf_table \<Sigma>' \<and>
+                (\<forall>\<zeta>. \<zeta> \<notin> dom vm \<longrightarrow>
+                     ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec as), \<Sigma>') \<approx>
+                     ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss)), table_of_laws L laws') \<and>
+                     wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec as)) \<Sigma>' \<and>
+                     wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss))) (table_of_laws L laws')))"
+  proof (induction es)
+    case Nil thus ?case by simp
+  next
+    case (Cons e es')
+    from Cons.prems(4) obtain \<alpha> s laws1 \<alpha>s' ss' where
+      r1: "sym_eval_ast_expr vm laws e = Some (TScalar \<alpha>, SymScalar s, laws1)" and
+      r2: "sym_eval_ast_list vm laws1 es' = Some (\<alpha>s', ss', laws')" and
+      eqs: "\<alpha>s = \<alpha> # \<alpha>s'" "ss = s # ss'"
+      by (auto split: option.splits prod.splits ty.splits sym_val.splits)
+    from Cons.prems(1)[rule_format, OF _ Cons.prems(3) r1]
+    obtain v1 \<Sigma>1 where
+      l1: "length laws \<le> length laws1" and t1_v: "sym_val_has_type (length laws1) (SymScalar s) (TScalar \<alpha>)" and
+      de1: "denote_e (sem_sym_vmap id vm) (table_of_laws L laws) (interp_expr L e) = Some (v1, \<Sigma>1)" and
+      wft1: "wf_table \<Sigma>1" and
+      all1: "\<forall>\<zeta>. \<zeta> \<notin> dom vm \<longrightarrow>
+               ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v1), \<Sigma>1) \<approx>
+               ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VScalar (sem_sym_scalar id s)), table_of_laws L laws1) \<and>
+               wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v1)) \<Sigma>1 \<and>
+               wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VScalar (sem_sym_scalar id s))) (table_of_laws L laws1)"
+      by auto
+    from t1_v have ts: "sym_scalar_has_type (length laws1) s \<alpha>" by simp
+    from Cons.prems(3) have fin_vm: "finite (dom vm)" unfolding sym_vmap_wf_def by simp
+    from Cons.prems(3) l1 have vm1: "sym_vmap_wf (length laws1) vm"
+      unfolding sym_vmap_wf_def using sym_val_has_type_mono by blast
+    from ex_fresh_vname[OF fin_vm] obtain \<zeta>a where zan: "\<zeta>a \<notin> dom vm" by blast
+    from all1[rule_format, OF zan]
+    have "sh ((sem_sym_vmap id vm)(\<zeta>a \<mapsto> v1)) \<zeta>a = sh ((sem_sym_vmap id vm)(\<zeta>a \<mapsto> VScalar (sem_sym_scalar id s))) \<zeta>a"
+      by (simp add: obs_equiv_def obs_def)
+    then have "shape_val v1 = shape_val (VScalar (sem_sym_scalar id s))" by (simp add: sh_def)
+    then obtain a1 where v1_eq: "v1 = VScalar a1" by (cases v1) auto
+    show ?case
+    proof (cases "es' = []")
+      case True
+      with r2 eqs have l'_eq: "laws' = laws1" and \<alpha>s'_eq: "\<alpha>s' = []" and ss'_eq: "ss' = []" by simp_all
+      from de1 v1_eq True have dl: "denote_e_list (sem_sym_vmap id vm) (table_of_laws L laws) (map (interp_expr L) (e # es')) = Some ([a1], \<Sigma>1)"
+        by simp
+      have all_\<zeta>: "((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec [a1]), \<Sigma>1) \<approx>
+                   ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss)), table_of_laws L laws') \<and>
+                   wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec [a1])) \<Sigma>1 \<and>
+                   wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss))) (table_of_laws L laws')"
+        if zn: "\<zeta> \<notin> dom vm" for \<zeta>
+      proof -
+        from fin_vm have "finite (insert \<zeta> (dom vm))" by simp
+        from ex_fresh_vname[OF this] obtain \<zeta>0 where z0n: "\<zeta>0 \<notin> dom vm" and z0ne: "\<zeta>0 \<noteq> \<zeta>" by auto
+        from all1[rule_format, OF z0n] v1_eq
+        have eq0: "((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> VScalar a1), \<Sigma>1) \<approx>
+                   ((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> VScalar (sem_sym_scalar id s)), table_of_laws L laws1)"
+          and wf10: "wf_state ((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> VScalar a1)) \<Sigma>1"
+          and wf20: "wf_state ((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> VScalar (sem_sym_scalar id s))) (table_of_laws L laws1)"
+          by blast+
+        have zn': "\<zeta> \<notin> dom ((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> VScalar a1))" using zn z0ne by simp
+        have h10: "((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> VScalar a1)) \<zeta>0 = Some (VScalar a1)"
+          and h20: "((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> VScalar (sem_sym_scalar id s))) \<zeta>0 = Some (VScalar (sem_sym_scalar id s))"
+          by simp_all
+        from A2_singleton_vec[OF wf10 wf20 eq0 h10 h20 zn']
+        have eq1: "((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> VScalar a1, \<zeta> \<mapsto> VVec [a1]), \<Sigma>1) \<approx>
+                   ((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> VScalar (sem_sym_scalar id s), \<zeta> \<mapsto> VVec [sem_sym_scalar id s]), table_of_laws L laws1)"
+          and wf11: "wf_state ((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> VScalar a1, \<zeta> \<mapsto> VVec [a1])) \<Sigma>1"
+          and wf21: "wf_state ((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> VScalar (sem_sym_scalar id s), \<zeta> \<mapsto> VVec [sem_sym_scalar id s])) (table_of_laws L laws1)"
+          by blast+
+        have vm_z0: "vm \<zeta>0 = None" using z0n by (cases "vm \<zeta>0") auto
+        have u1: "(((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> VScalar a1, \<zeta> \<mapsto> VVec [a1]))(\<zeta>0 := None)) = (sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec [a1])"
+          and u2: "(((sem_sym_vmap id vm)(\<zeta>0 \<mapsto> VScalar (sem_sym_scalar id s), \<zeta> \<mapsto> VVec [sem_sym_scalar id s]))(\<zeta>0 := None)) =
+                   (sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec [sem_sym_scalar id s])"
+          using z0ne vm_z0 by (intro ext; auto simp: fun_upd_def sem_sym_vmap_def)+
+        from A2_forgetting[OF wf11 wf21 eq1, of \<zeta>0] u1 u2 eqs ss'_eq l'_eq
+        show ?thesis by simp
+      qed
+      have all_\<zeta>': "\<forall>\<zeta>. \<zeta> \<notin> dom vm \<longrightarrow>
+                    ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec [a1]), \<Sigma>1) \<approx>
+                    ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss)), table_of_laws L laws') \<and>
+                    wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec [a1])) \<Sigma>1 \<and>
+                    wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss))) (table_of_laws L laws')"
+        using all_\<zeta> by blast
+      from l1 l'_eq eqs \<alpha>s'_eq ss'_eq ts
+      have l_le: "length laws \<le> length laws'" and ne_ss: "ss \<noteq> []"
+        and l2_ss: "list_all2 (sym_scalar_has_type (length laws')) ss \<alpha>s" by simp_all
+      from l_le ne_ss l2_ss dl wft1 all_\<zeta>'
+      show ?thesis by (intro conjI exI[of _ "[a1]"] exI[of _ \<Sigma>1])
+    next
+      case False
+      have list_upd_fresh:
+        "\<And>laws \<alpha>s ss laws'.
+           sym_eval_ast_list vm laws es' = Some (\<alpha>s, ss, laws') \<Longrightarrow>
+           \<zeta>1 \<notin> dom vm \<Longrightarrow>
+           sym_eval_ast_list (vm(\<zeta>1 \<mapsto> v)) laws es' = Some (\<alpha>s, ss, laws')" for \<zeta>1 v
+      proof (induction es')
+        case Nil thus ?case by simp
+      next
+        case (Cons e0 es0)
+        from Cons.prems(1) obtain \<alpha>0 s0 laws0 \<alpha>s0 ss0 where
+          re0: "sym_eval_ast_expr vm laws e0 = Some (TScalar \<alpha>0, SymScalar s0, laws0)" and
+          rest0: "sym_eval_ast_list vm laws0 es0 = Some (\<alpha>s0, ss0, laws')" and
+          eq0: "\<alpha>s = \<alpha>0 # \<alpha>s0" "ss = s0 # ss0"
+          by (auto split: option.splits prod.splits ty.splits sym_val.splits)
+        from sym_eval_ast_expr_upd_fresh[OF re0 Cons.prems(2), of v]
+             Cons.IH[OF rest0 Cons.prems(2)] eq0
+        show ?case by (auto simp: fun_upd_def)
+      qed
+      have list_names:
+        "\<And>laws \<alpha>s ss laws'.
+           sym_eval_ast_list vm laws es' = Some (\<alpha>s, ss, laws') \<Longrightarrow>
+           (\<Union>e \<in> set es'. expr_names (interp_expr L e)) \<subseteq> dom vm"
+      proof (induction es')
+        case Nil thus ?case by simp
+      next
+        case (Cons e0 es0)
+        from Cons.prems obtain \<alpha>0 s0 laws0 \<alpha>s0 ss0 where
+          re0: "sym_eval_ast_expr vm laws e0 = Some (TScalar \<alpha>0, SymScalar s0, laws0)" and
+          rest0: "sym_eval_ast_list vm laws0 es0 = Some (\<alpha>s0, ss0, laws')"
+          by (auto split: option.splits prod.splits ty.splits sym_val.splits)
+        from sym_eval_ast_expr_names[OF re0, of L] Cons.IH[OF rest0]
+        show ?case by auto
+      qed
+      have step_for:
+        "\<exists>as'' \<Sigma>''.
+           denote_e_list (sem_sym_vmap id vm) \<Sigma>1 (map (interp_expr L) es') = Some (as'', \<Sigma>'') \<and>
+           wf_table \<Sigma>'' \<and>
+           (\<forall>\<zeta>. \<zeta> \<notin> insert \<zeta>1 (dom vm) \<longrightarrow>
+                ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (a1 # as'')), \<Sigma>'') \<approx>
+                ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (sem_sym_scalar id s # map (sem_sym_scalar id) ss')), table_of_laws L laws') \<and>
+                wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (a1 # as''))) \<Sigma>'' \<and>
+                wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (sem_sym_scalar id s # map (sem_sym_scalar id) ss'))) (table_of_laws L laws')) \<and>
+           length laws1 \<le> length laws' \<and> ss' \<noteq> [] \<and> list_all2 (sym_scalar_has_type (length laws')) ss' \<alpha>s'"
+        if z1n: "\<zeta>1 \<notin> dom vm" for \<zeta>1
+      proof -
+        let ?vm1 = "vm(\<zeta>1 \<mapsto> (TScalar \<alpha>, SymScalar s))"
+        from vm1 ts fin_vm have wfv1: "sym_vmap_wf (length laws1) ?vm1"
+          unfolding sym_vmap_wf_def by auto
+        from list_upd_fresh[OF r2 z1n]
+        have r2_1: "sym_eval_ast_list ?vm1 laws1 es' = Some (\<alpha>s', ss', laws')" .
+        have ih_pre: "\<forall>e \<in> set es'. \<forall>vm laws \<tau> sv laws'. sym_vmap_wf (length laws) vm \<longrightarrow>
+              sym_eval_ast_expr vm laws e = Some (\<tau>, sv, laws') \<longrightarrow>
+              length laws \<le> length laws' \<and> sym_val_has_type (length laws') sv \<tau> \<and>
+              (\<exists>v \<Sigma>'. denote_e (sem_sym_vmap id vm) (table_of_laws L laws) (interp_expr L e) = Some (v, \<Sigma>') \<and>
+                       wf_table \<Sigma>' \<and>
+                       (\<forall>\<zeta>. \<zeta> \<notin> dom vm \<longrightarrow>
+                            ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v), \<Sigma>') \<approx>
+                            ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv), table_of_laws L laws') \<and>
+                            wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v)) \<Sigma>' \<and>
+                            wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv)) (table_of_laws L laws')))"
+        proof (intro ballI)
+          fix e0 assume "e0 \<in> set es'"
+          then have "e0 \<in> set (e # es')" by simp
+          from Cons.prems(1)[THEN bspec, OF this]
+          show "\<forall>vm laws \<tau> sv laws'. sym_vmap_wf (length laws) vm \<longrightarrow>
+                  sym_eval_ast_expr vm laws e0 = Some (\<tau>, sv, laws') \<longrightarrow>
+                  length laws \<le> length laws' \<and> sym_val_has_type (length laws') sv \<tau> \<and>
+                  (\<exists>v \<Sigma>'. denote_e (sem_sym_vmap id vm) (table_of_laws L laws) (interp_expr L e0) = Some (v, \<Sigma>') \<and>
+                           wf_table \<Sigma>' \<and>
+                           (\<forall>\<zeta>. \<zeta> \<notin> dom vm \<longrightarrow>
+                                ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v), \<Sigma>') \<approx>
+                                ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv), table_of_laws L laws') \<and>
+                                wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v)) \<Sigma>' \<and>
+                                wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv)) (table_of_laws L laws')))" .
+        qed
+        from Cons.IH[OF ih_pre False wfv1 r2_1]
+        have l2: "length laws1 \<le> length laws'" and ne_ss': "ss' \<noteq> []"
+          and l2_ss': "list_all2 (sym_scalar_has_type (length laws')) ss' \<alpha>s'"
+          and ex_rest: "\<exists>as' \<Sigma>2'. denote_e_list (sem_sym_vmap id ?vm1) (table_of_laws L laws1) (map (interp_expr L) es') = Some (as', \<Sigma>2') \<and>
+                                   wf_table \<Sigma>2' \<and>
+                                   (\<forall>\<zeta>. \<zeta> \<notin> dom ?vm1 \<longrightarrow>
+                                        ((sem_sym_vmap id ?vm1)(\<zeta> \<mapsto> VVec as'), \<Sigma>2') \<approx>
+                                        ((sem_sym_vmap id ?vm1)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss')), table_of_laws L laws') \<and>
+                                        wf_state ((sem_sym_vmap id ?vm1)(\<zeta> \<mapsto> VVec as')) \<Sigma>2' \<and>
+                                        wf_state ((sem_sym_vmap id ?vm1)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss'))) (table_of_laws L laws'))"
+          by blast+
+        from ex_rest obtain as' \<Sigma>2' where
+          dl1: "denote_e_list (sem_sym_vmap id ?vm1) (table_of_laws L laws1) (map (interp_expr L) es') = Some (as', \<Sigma>2')"
+          and all_rest: "\<forall>\<zeta>. \<zeta> \<notin> dom ?vm1 \<longrightarrow>
+            ((sem_sym_vmap id ?vm1)(\<zeta> \<mapsto> VVec as'), \<Sigma>2') \<approx>
+            ((sem_sym_vmap id ?vm1)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss')), table_of_laws L laws') \<and>
+            wf_state ((sem_sym_vmap id ?vm1)(\<zeta> \<mapsto> VVec as')) \<Sigma>2' \<and>
+            wf_state ((sem_sym_vmap id ?vm1)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss'))) (table_of_laws L laws')"
+          by blast
+        have sem_vm1: "sem_sym_vmap id ?vm1 = (sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar (sem_sym_scalar id s))"
+          by (intro ext) (auto simp: sem_sym_vmap_def fun_upd_def)
+        from all1[rule_format, OF z1n] v1_eq sem_vm1
+        have eq_h: "((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a1), \<Sigma>1) \<approx> (sem_sym_vmap id ?vm1, table_of_laws L laws1)"
+          and wf_h1: "wf_state ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a1)) \<Sigma>1"
+          and wf_h2: "wf_state (sem_sym_vmap id ?vm1) (table_of_laws L laws1)"
+          by simp_all
+        let ?vec_es = "EVec (map (interp_expr L) es')"
+        from False dl1 have de_vec1: "denote_e (sem_sym_vmap id ?vm1) (table_of_laws L laws1) ?vec_es = Some (VVec as', \<Sigma>2')"
+          by simp
+        from A3_expr_abstraction(1)[OF wf_h1 wf_h2 eq_h, of ?vec_es] de_vec1
+        obtain v_vec \<Sigma>'' where de_vec0: "denote_e ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a1)) \<Sigma>1 ?vec_es = Some (v_vec, \<Sigma>'')"
+          by auto
+        from False de_vec0 obtain as'' where dl_a': "denote_e_list ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a1)) \<Sigma>1 (map (interp_expr L) es') = Some (as'', \<Sigma>'')"
+          and v_vec_eq: "v_vec = VVec as''"
+          by (auto split: option.splits prod.splits)
+        have names_agree: "denote_e ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a1)) \<Sigma>1 ?vec_es =
+                           denote_e (sem_sym_vmap id vm) \<Sigma>1 ?vec_es"
+        proof -
+          have req: "restrict_env (dom vm) ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a1)) = restrict_env (dom vm) (sem_sym_vmap id vm)"
+            using z1n by (intro ext) (auto simp: restrict_env_def)
+          have rnames: "expr_names ?vec_es \<subseteq> dom vm" using list_names[OF r2] by auto
+          from denote_e_restrict_env[OF rnames, of "(sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a1)" \<Sigma>1]
+               denote_e_restrict_env[OF rnames, of "sem_sym_vmap id vm" \<Sigma>1] req
+          show ?thesis by simp
+        qed
+        from de_vec0 names_agree v_vec_eq False
+        have dl_base: "denote_e_list (sem_sym_vmap id vm) \<Sigma>1 (map (interp_expr L) es') = Some (as'', \<Sigma>'')"
+          by (cases "denote_e_list (sem_sym_vmap id vm) \<Sigma>1 (map (interp_expr L) es')") auto
+        have wft_full: "wf_table \<Sigma>''"
+        proof -
+          from fin_vm have "finite (insert \<zeta>1 (dom vm))" by simp
+          from ex_fresh_vname[OF this] obtain \<zeta>2 where z2n: "\<zeta>2 \<notin> dom ?vm1" by auto
+          have z2n_a': "\<zeta>2 \<notin> dom ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a1))" using z2n by simp
+          from A3_expr_abstraction(2)[OF wf_h1 wf_h2 eq_h de_vec0 de_vec1 z2n_a']
+          show ?thesis unfolding wf_state_def by blast
+        qed
+        have all_sub: "((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (a1 # as'')), \<Sigma>'') \<approx>
+                       ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (sem_sym_scalar id s # map (sem_sym_scalar id) ss')), table_of_laws L laws') \<and>
+                       wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (a1 # as''))) \<Sigma>'' \<and>
+                       wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (sem_sym_scalar id s # map (sem_sym_scalar id) ss'))) (table_of_laws L laws')"
+          if zn: "\<zeta> \<notin> insert \<zeta>1 (dom vm)" for \<zeta>
+        proof -
+          from fin_vm have "finite (insert \<zeta> (insert \<zeta>1 (dom vm)))" by simp
+          from ex_fresh_vname[OF this] obtain \<zeta>2 where
+            z2n: "\<zeta>2 \<notin> dom ?vm1" and z2z: "\<zeta>2 \<noteq> \<zeta>" and z21: "\<zeta>2 \<noteq> \<zeta>1" by auto
+          have z2n_a': "\<zeta>2 \<notin> dom ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a1))" using z2n by simp
+          from A3_expr_abstraction(2)[OF wf_h1 wf_h2 eq_h de_vec0 de_vec1 z2n_a'] v_vec_eq
+          have eq_step1: "((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VVec as''), \<Sigma>'') \<approx>
+                          ((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> VVec as'), \<Sigma>2')"
+            and wf1_s1: "wf_state ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VVec as'')) \<Sigma>''"
+            and wf2_s1: "wf_state ((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> VVec as')) \<Sigma>2'" by blast+
+          from all_rest[rule_format, OF z2n]
+          have eq_step2: "((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> VVec as'), \<Sigma>2') \<approx>
+                          ((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> VVec (map (sem_sym_scalar id) ss')), table_of_laws L laws')"
+            and wf2_s2: "wf_state ((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> VVec (map (sem_sym_scalar id) ss'))) (table_of_laws L laws')"
+            by blast+
+          from eq_step1 eq_step2
+          have eq_comb: "((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VVec as''), \<Sigma>'') \<approx>
+                         ((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> VVec (map (sem_sym_scalar id) ss')), table_of_laws L laws')"
+            by (simp add: obs_equiv_def)
+          from zn z2z have z_dom: "\<zeta> \<notin> dom ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VVec as''))"
+            by simp
+          have h1a: "((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VVec as'')) \<zeta>1 = Some (VScalar a1)"
+            and h2a: "((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> VVec (map (sem_sym_scalar id) ss'))) \<zeta>1 = Some (VScalar (sem_sym_scalar id s))"
+            and h1b: "((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VVec as'')) \<zeta>2 = Some (VVec as'')"
+            and h2b: "((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> VVec (map (sem_sym_scalar id) ss'))) \<zeta>2 = Some (VVec (map (sem_sym_scalar id) ss'))"
+            using z21 sem_vm1 by simp_all
+          from A2_cons_vec[OF wf1_s1 wf2_s2 eq_comb h1a h2a h1b h2b z_dom]
+          have eq_c: "((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VVec as'', \<zeta> \<mapsto> VVec (a1 # as'')), \<Sigma>'') \<approx>
+                      ((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> VVec (map (sem_sym_scalar id) ss'), \<zeta> \<mapsto> VVec (sem_sym_scalar id s # map (sem_sym_scalar id) ss')), table_of_laws L laws')"
+            and wf1_c: "wf_state ((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VVec as'', \<zeta> \<mapsto> VVec (a1 # as''))) \<Sigma>''"
+            and wf2_c: "wf_state ((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> VVec (map (sem_sym_scalar id) ss'), \<zeta> \<mapsto> VVec (sem_sym_scalar id s # map (sem_sym_scalar id) ss'))) (table_of_laws L laws')"
+            by blast+
+          from A2_forgetting[OF wf1_c wf2_c eq_c, of \<zeta>2]
+          have eq_f1: "(((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VVec as'', \<zeta> \<mapsto> VVec (a1 # as'')))(\<zeta>2 := None), \<Sigma>'') \<approx>
+                       (((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> VVec (map (sem_sym_scalar id) ss'), \<zeta> \<mapsto> VVec (sem_sym_scalar id s # map (sem_sym_scalar id) ss')))(\<zeta>2 := None), table_of_laws L laws')"
+            and wf1_f1: "wf_state (((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VVec as'', \<zeta> \<mapsto> VVec (a1 # as'')))(\<zeta>2 := None)) \<Sigma>''"
+            and wf2_f1: "wf_state (((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> VVec (map (sem_sym_scalar id) ss'), \<zeta> \<mapsto> VVec (sem_sym_scalar id s # map (sem_sym_scalar id) ss')))(\<zeta>2 := None)) (table_of_laws L laws')"
+            by blast+
+          have vm_z1: "vm \<zeta>1 = None" and vm_z2: "vm \<zeta>2 = None"
+            using z1n z2n by (cases "vm \<zeta>1"; cases "vm \<zeta>2"; auto)+
+          have r1: "((((sem_sym_vmap id vm)(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VVec as'', \<zeta> \<mapsto> VVec (a1 # as'')))(\<zeta>2 := None))(\<zeta>1 := None)) =
+                    (sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (a1 # as''))"
+            and r2: "((((sem_sym_vmap id ?vm1)(\<zeta>2 \<mapsto> VVec (map (sem_sym_scalar id) ss'), \<zeta> \<mapsto> VVec (sem_sym_scalar id s # map (sem_sym_scalar id) ss')))(\<zeta>2 := None))(\<zeta>1 := None)) =
+                     (sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (sem_sym_scalar id s # map (sem_sym_scalar id) ss'))"
+            using vm_z1 vm_z2 z21 z2z zn sem_vm1 by (intro ext; auto simp: fun_upd_def sem_sym_vmap_def)+
+          from A2_forgetting[OF wf1_f1 wf2_f1 eq_f1, of \<zeta>1, unfolded r1 r2]
+          show ?thesis .
+        qed
+        have all_sub': "\<forall>\<zeta>. \<zeta> \<notin> insert \<zeta>1 (dom vm) \<longrightarrow>
+                    ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (a1 # as'')), \<Sigma>'') \<approx>
+                    ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (sem_sym_scalar id s # map (sem_sym_scalar id) ss')), table_of_laws L laws') \<and>
+                    wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (a1 # as''))) \<Sigma>'' \<and>
+                    wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (sem_sym_scalar id s # map (sem_sym_scalar id) ss'))) (table_of_laws L laws')"
+          using all_sub by blast
+        from dl_base wft_full all_sub' l2 ne_ss' l2_ss'
+        show ?thesis by (intro conjI exI[of _ as''] exI[of _ \<Sigma>''])
+      qed
+      from ex_fresh_vname[OF fin_vm] obtain \<zeta>0 where z0n: "\<zeta>0 \<notin> dom vm" by blast
+      from step_for[OF z0n] obtain as_r \<Sigma>_r where
+        dl_base: "denote_e_list (sem_sym_vmap id vm) \<Sigma>1 (map (interp_expr L) es') = Some (as_r, \<Sigma>_r)"
+        and wft_r: "wf_table \<Sigma>_r" and l2: "length laws1 \<le> length laws'"
+        and ne_ss': "ss' \<noteq> []" and l2_ss': "list_all2 (sym_scalar_has_type (length laws')) ss' \<alpha>s'"
+        by blast
+      from de1 v1_eq dl_base
+      have dl_full: "denote_e_list (sem_sym_vmap id vm) (table_of_laws L laws) (map (interp_expr L) (e # es')) = Some (a1 # as_r, \<Sigma>_r)"
+        by simp
+      have all_\<zeta>: "((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (a1 # as_r)), \<Sigma>_r) \<approx>
+                   ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss)), table_of_laws L laws') \<and>
+                   wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (a1 # as_r))) \<Sigma>_r \<and>
+                   wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss))) (table_of_laws L laws')"
+        if zn: "\<zeta> \<notin> dom vm" for \<zeta>
+      proof -
+        from fin_vm have "finite (insert \<zeta> (dom vm))" by simp
+        from ex_fresh_vname[OF this] obtain \<zeta>1 where z1n: "\<zeta>1 \<notin> dom vm" and z1z: "\<zeta>1 \<noteq> \<zeta>" by auto
+        from step_for[OF z1n] obtain as'' \<Sigma>'' where
+          dl1: "denote_e_list (sem_sym_vmap id vm) \<Sigma>1 (map (interp_expr L) es') = Some (as'', \<Sigma>'')"
+          and all_sub: "\<forall>\<zeta>. \<zeta> \<notin> insert \<zeta>1 (dom vm) \<longrightarrow>
+                ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (a1 # as'')), \<Sigma>'') \<approx>
+                ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (sem_sym_scalar id s # map (sem_sym_scalar id) ss')), table_of_laws L laws') \<and>
+                wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (a1 # as''))) \<Sigma>'' \<and>
+                wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (sem_sym_scalar id s # map (sem_sym_scalar id) ss'))) (table_of_laws L laws')"
+          by blast
+        from dl1 dl_base have "as'' = as_r" "\<Sigma>'' = \<Sigma>_r" by simp_all
+        with all_sub[rule_format, of \<zeta>] zn z1z eqs show ?thesis by simp
+      qed
+      have all_\<zeta>': "\<forall>\<zeta>. \<zeta> \<notin> dom vm \<longrightarrow>
+                    ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (a1 # as_r)), \<Sigma>_r) \<approx>
+                    ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss)), table_of_laws L laws') \<and>
+                    wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (a1 # as_r))) \<Sigma>_r \<and>
+                    wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss))) (table_of_laws L laws')"
+        using all_\<zeta> by blast
+      from l1 l2 sym_scalar_has_type_mono[OF ts l2] l2_ss' eqs ne_ss'
+      have l_le: "length laws \<le> length laws'" and ne_ss: "ss \<noteq> []"
+        and l2_ss: "list_all2 (sym_scalar_has_type (length laws')) ss \<alpha>s" by simp_all
+      from l_le ne_ss l2_ss dl_full wft_r all_\<zeta>'
+      show ?thesis by (intro conjI exI[of _ "a1 # as_r"] exI[of _ \<Sigma>_r])
+    qed
+  qed
+  from list_ok[OF _ ne AEVec.prems(1) rl] AEVec.IH
+  obtain as \<Sigma>' where
+    l_le: "length laws \<le> length laws'" and
+    ness: "ss \<noteq> []" and
+    l2ss: "list_all2 (sym_scalar_has_type (length laws')) ss \<alpha>s" and
+    dl: "denote_e_list (sem_sym_vmap id vm) (table_of_laws L laws) (map (interp_expr L) es) = Some (as, \<Sigma>')" and
+    wft: "wf_table \<Sigma>'" and
+    all_\<zeta>: "\<forall>\<zeta>. \<zeta> \<notin> dom vm \<longrightarrow>
+             ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec as), \<Sigma>') \<approx>
+             ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss)), table_of_laws L laws') \<and>
+             wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec as)) \<Sigma>' \<and>
+             wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss))) (table_of_laws L laws')"
+    by blast
+  from out ness l2ss have t_vec: "sym_val_has_type (length laws') sv \<tau>" by simp
+  from out have sem_vec: "sem_sym_val id sv = VVec (map (sem_sym_scalar id) ss)" by simp
+  from ne dl have de_vec: "denote_e (sem_sym_vmap id vm) (table_of_laws L laws) (interp_expr L (AEVec es)) = Some (VVec as, \<Sigma>')"
+    by simp
+  from l_le t_vec de_vec wft all_\<zeta>[folded sem_vec]
+  show ?case by (intro conjI exI[of _ "VVec as"] exI[of _ \<Sigma>'])
 qed
 
 lemma obs_equiv_fresh_to_x:
@@ -2011,285 +2072,49 @@ proof -
   show ?thesis
   proof (cases st)
     case (ASAssign x e)
-    show ?thesis
-    proof (cases e)
-      case (AEVec es)
-      with ASAssign st_ok obtain \<alpha>s ss where
-        ne: "es \<noteq> []" and
-        va: "sym_eval_vec_assign vm laws es = Some (\<alpha>s, ss, laws')" and
-        vm'_eq: "vm' = vm(x \<mapsto> (TVec \<alpha>s, SymVec ss))"
-        by (auto split: if_splits option.splits prod.splits)
-      from sym_eval_vec_assign_base[OF wfl ne wfv va]
-      obtain as \<Sigma>1' where
-        ll: "length laws \<le> length laws'" and ness: "ss \<noteq> []"
-        and l2ss: "list_all2 (sym_scalar_has_type (length laws')) ss \<alpha>s"
-        and dv: "denote_vec_assign (sem_sym_vmap id vm) (table_of_laws L laws) (map (interp_expr L) es) = Some (as, \<Sigma>1')"
-        and wft1': "wf_table \<Sigma>1'"
-        and all_\<zeta>: "\<forall>\<zeta>. \<zeta> \<notin> dom vm \<longrightarrow>
-              ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec as), \<Sigma>1') \<approx>
-              ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss)), table_of_laws L laws') \<and>
-              wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec as)) \<Sigma>1' \<and>
-              wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss))) (table_of_laws L laws')"
-        by blast
-      from vm'_eq fin_vm wfv ll ness l2ss
-      have wfv': "sym_vmap_wf (length laws') vm'"
-        by (auto simp: sym_vmap_wf_def intro: sym_val_has_type_mono[OF _ ll])
-      have sem_vm': "sem_sym_vmap id vm' = (sem_sym_vmap id vm)(x \<mapsto> VVec (map (sem_sym_scalar id) ss))"
-        using vm'_eq by (intro ext) (auto simp: sem_sym_vmap_def fun_upd_def)
-      from ASAssign AEVec ne dv
-      have ds1: "denote_s (sem_sym_vmap id vm) (table_of_laws L laws) (interp_stmt L st) =
-                 Some ((sem_sym_vmap id vm)(x \<mapsto> VVec as), \<Sigma>1')" by simp
-      have rvars: "stmt_read_vars (interp_stmt L st) \<subseteq> dom vm"
-        using ASAssign AEVec sym_eval_vec_assign_names[OF va, of L] by auto
-      have dvm': "dom vm' = dom vm \<union> {x}" using vm'_eq by auto
-      from ness obtain s0 ss0 where ss_cons: "ss = s0 # ss0" by (cases ss) auto
-      from all_\<zeta>[rule_format, of x]
-      have all_\<zeta>': "\<forall>\<zeta>. \<zeta> \<notin> dom (sem_sym_vmap id vm) \<longrightarrow>
-              ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec as), \<Sigma>1') \<approx>
-              ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss)), table_of_laws L laws') \<and>
-              wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec as)) \<Sigma>1' \<and>
-              wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss))) (table_of_laws L laws')"
-        using all_\<zeta> by simp
-      have nev: "VVec as \<noteq> VVec []"
-      proof -
-        from ex_fresh_vname[OF fin_vm] obtain \<zeta> where zn: "\<zeta> \<notin> dom vm" by blast
-        from all_\<zeta>[rule_format, OF zn]
-        have "obs ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec as), \<Sigma>1') =
-              obs ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss)), table_of_laws L laws')"
-          by (simp add: obs_equiv_def)
-        then have "sh ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec as)) \<zeta> =
-                   sh ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss))) \<zeta>"
-          by (simp add: obs_def)
-        then have "shape_val (VVec as) = shape_val (VVec (map (sem_sym_scalar id) ss))"
-          by (simp add: sh_def)
-        with ss_cons show ?thesis by (cases as) auto
-      qed
-      from obs_equiv_fresh_to_x[OF _ all_\<zeta>' nev, of x] fin_vm sem_vm'
-      have eq1': "wf_state ((sem_sym_vmap id vm)(x \<mapsto> VVec as)) \<Sigma>1' \<and>
-                  ((sem_sym_vmap id vm)(x \<mapsto> VVec as), \<Sigma>1') \<approx> (sem_sym_vmap id vm', table_of_laws L laws')"
-        by auto
-      from lift_stmt[OF ll wfv' rvars _ ds1 eq1'] ASAssign AEVec dvm' show ?thesis by simp
-    next
-      case (AEReal r)
-      with ASAssign st_ok
-      have l_eq: "laws' = laws" and vm'_eq: "vm' = vm(x \<mapsto> (TScalar TReal, SymScalar (SymRat r)))"
-        by auto
-      from vm'_eq fin_vm wfv have wfv': "sym_vmap_wf (length laws') vm'"
-        unfolding sym_vmap_wf_def l_eq by auto
-      have sem_vm': "sem_sym_vmap id vm' = (sem_sym_vmap id vm)(x \<mapsto> VScalar (SReal (Some (of_rat r))))"
-        using vm'_eq by (intro ext) (auto simp: sem_sym_vmap_def sem_sym_scalar_def fun_upd_def)
-      from ASAssign AEReal l_eq sem_vm'
-      have ds1: "denote_s (sem_sym_vmap id vm) (table_of_laws L laws) (interp_stmt L st) =
-                 Some (sem_sym_vmap id vm', table_of_laws L laws')"
-        by simp
-      have rvars: "stmt_read_vars (interp_stmt L st) \<subseteq> dom vm" using ASAssign AEReal by simp
-      have dvm': "dom vm' = dom vm \<union> {x}" using vm'_eq by auto
-      from wf_state_sem_sym_vmap[OF wfl wfv']
-      have eq1': "wf_state (sem_sym_vmap id vm') (table_of_laws L laws') \<and>
-                  (sem_sym_vmap id vm', table_of_laws L laws') \<approx> (sem_sym_vmap id vm', table_of_laws L laws')"
-        by (simp add: obs_equiv_def)
-      from lift_stmt[OF _ wfv' rvars _ ds1 eq1'] ASAssign AEReal l_eq dvm' show ?thesis by simp
-    next
-      case (AEVar y)
-      with ASAssign st_ok obtain \<tau> sv where
-        vy: "vm y = Some (\<tau>, sv)" and l_eq: "laws' = laws" and vm'_eq: "vm' = vm(x \<mapsto> (\<tau>, sv))"
-        by (auto split: option.splits)
-      from vy wfv have ts: "sym_val_has_type (length laws) sv \<tau>" unfolding sym_vmap_wf_def by blast
-      from vm'_eq fin_vm wfv ts l_eq have wfv': "sym_vmap_wf (length laws') vm'"
-        unfolding sym_vmap_wf_def by auto
-      have sem_vm': "sem_sym_vmap id vm' = (sem_sym_vmap id vm)(x \<mapsto> sem_sym_val id sv)"
-        using vm'_eq by (intro ext) (auto simp: sem_sym_vmap_def fun_upd_def)
-      from ASAssign AEVar vy l_eq sem_vm'
-      have ds1: "denote_s (sem_sym_vmap id vm) (table_of_laws L laws) (interp_stmt L st) =
-                 Some (sem_sym_vmap id vm', table_of_laws L laws')"
-        by (simp add: sem_sym_vmap_def)
-      have rvars: "stmt_read_vars (interp_stmt L st) \<subseteq> dom vm" using ASAssign AEVar vy by auto
-      have dvm': "dom vm' = dom vm \<union> {x}" using vm'_eq by auto
-      from wf_state_sem_sym_vmap[OF wfl wfv']
-      have eq1': "wf_state (sem_sym_vmap id vm') (table_of_laws L laws') \<and>
-                  (sem_sym_vmap id vm', table_of_laws L laws') \<approx> (sem_sym_vmap id vm', table_of_laws L laws')"
-        by (simp add: obs_equiv_def)
-      from lift_stmt[OF _ wfv' rvars _ ds1 eq1'] ASAssign AEVar l_eq dvm' show ?thesis by simp
-    next
-      case (AEDist k)
-      with ASAssign st_ok
-      have l_eq: "laws' = laws @ [k]"
-        and vm'_eq: "vm' = vm(x \<mapsto> (TScalar TDist, SymScalar (SymLeaf (length laws))))"
-        by auto
-      from vm'_eq fin_vm wfv l_eq have wfv': "sym_vmap_wf (length laws') vm'"
-        by (auto simp: sym_vmap_wf_def intro: sym_val_has_type_mono[where n="length laws"])
-      have sem_vm': "sem_sym_vmap id vm' = (sem_sym_vmap id vm)(x \<mapsto> VScalar (SRV (proj_inst (length laws))))"
-        using vm'_eq by (intro ext) (auto simp: sem_sym_vmap_def sem_sym_scalar_def fun_upd_def fun_eq_iff proj_inst_def)
-      from wfl have isk: "is_real_law (L k)" unfolding wf_law_env_def by simp
-      from ASAssign AEDist l_eq sem_vm' isk
-      have ds1: "denote_s (sem_sym_vmap id vm) (table_of_laws L laws) (interp_stmt L st) =
-                 Some (sem_sym_vmap id vm', table_of_laws L laws')"
-        by (simp add: Let_def)
-      have rvars: "stmt_read_vars (interp_stmt L st) \<subseteq> dom vm" using ASAssign AEDist by simp
-      have dvm': "dom vm' = dom vm \<union> {x}" using vm'_eq by auto
-      from wf_state_sem_sym_vmap[OF wfl wfv']
-      have eq1': "wf_state (sem_sym_vmap id vm') (table_of_laws L laws') \<and>
-                  (sem_sym_vmap id vm', table_of_laws L laws') \<approx> (sem_sym_vmap id vm', table_of_laws L laws')"
-        by (simp add: obs_equiv_def)
-      from lift_stmt[OF _ wfv' rvars _ ds1 eq1'] ASAssign AEDist l_eq dvm' show ?thesis by simp
-    next
-      case (AEOp bop e1 e2)
-      with ASAssign AEOp st_ok obtain \<tau> sv laws1 where
-        re: "sym_eval_ast_expr vm laws e = Some (\<tau>, sv, laws1)"
-        and rep_branch:
-          "(case sv of
-              SymScalar s \<Rightarrow>
-                let (s', l') = sym_reprep_scalar s laws1 in
-                Some (vm(x \<mapsto> (\<tau>, SymScalar s')), l')
-            | SymVec ss \<Rightarrow>
-                let (ss', l') = sym_reprep_vec ss laws1 in
-                Some (vm(x \<mapsto> (\<tau>, SymVec ss')), l')) = Some (vm', laws')"
-        by (cases "sym_eval_ast_expr vm laws e") auto
-      from sym_eval_ast_expr_sound[OF wfl wfv re]
-      have l1: "length laws \<le> length laws1"
-        and tsv: "sym_val_has_type (length laws1) sv \<tau>"
-        and de: "denote_e (sem_sym_vmap id vm) (table_of_laws L laws) (interp_expr L e) =
-                 Some (sem_sym_val id sv, table_of_laws L laws1)" by auto
-      from wfv l1 have vm1: "sym_vmap_wf (length laws1) vm"
-        unfolding sym_vmap_wf_def using sym_val_has_type_mono by blast
-      have wf_st1: "wf_state (sem_sym_vmap id vm) (table_of_laws L laws1)"
-        by (rule wf_state_sem_sym_vmap[OF wfl vm1])
-      have rvars: "stmt_read_vars (interp_stmt L st) \<subseteq> dom vm"
-        using ASAssign sym_eval_ast_expr_names[OF re, of L] by simp
-      show ?thesis
-      proof (cases sv)
-        case (SymScalar s)
-        with rep_branch obtain s' where
-          srep: "sym_reprep_scalar s laws1 = (s', laws')" and
-          vm'_eq: "vm' = vm(x \<mapsto> (\<tau>, SymScalar s'))"
-          by (cases "sym_reprep_scalar s laws1") auto
-        from tsv SymScalar obtain \<alpha> where
-          tau_eq: "\<tau> = TScalar \<alpha>" and ts: "sym_scalar_has_type (length laws1) s \<alpha>"
-          by (cases \<tau>) auto
-        from sym_reprep_scalar_type[OF ts srep]
-        have l2: "length laws1 \<le> length laws'" and ts': "sym_scalar_has_type (length laws') s' \<alpha>"
-          by blast+
-        from vm'_eq fin_vm vm1 l2 ts' tau_eq
-        have wfv': "sym_vmap_wf (length laws') vm'"
-          by (auto simp: sym_vmap_wf_def intro: sym_val_has_type_mono[OF _ l2])
-        have sem_vm': "sem_sym_vmap id vm' = (sem_sym_vmap id vm)(x \<mapsto> VScalar (sem_sym_scalar id s'))"
-          using vm'_eq by (intro ext) (auto simp: sem_sym_vmap_def fun_upd_def)
-        have dvm': "dom vm' = dom vm \<union> {x}" using vm'_eq by auto
-        show ?thesis
-        proof (cases "sym_has_leaf s")
-          case False
-          with srep have s'_eq: "s' = s" and l'_eq: "laws' = laws1" by simp_all
-          from False have isr: "is_real_val (VScalar (sem_sym_scalar id s))"
-            by (simp add: sem_sym_scalar_def)
-          from ASAssign AEOp de SymScalar isr s'_eq l'_eq sem_vm'
-          have ds1: "denote_s (sem_sym_vmap id vm) (table_of_laws L laws) (interp_stmt L st) =
-                     Some (sem_sym_vmap id vm', table_of_laws L laws')"
-            by (simp add: Let_def)
-          from wf_state_sem_sym_vmap[OF wfl wfv']
-          have eq1': "wf_state (sem_sym_vmap id vm') (table_of_laws L laws') \<and>
-                      (sem_sym_vmap id vm', table_of_laws L laws') \<approx> (sem_sym_vmap id vm', table_of_laws L laws')"
-            by (simp add: obs_equiv_def)
-          from lift_stmt[OF _ wfv' rvars _ ds1 eq1'] ASAssign AEOp l1 l2 dvm' show ?thesis by simp
-        next
-          case True
-          then have not_real: "\<not> is_real_val (VScalar (sem_sym_scalar id s))"
-            by (simp add: sem_sym_scalar_def)
-          have srv_eq: "sem_sym_scalar id s = SRV (eval_sym_err id s)"
-            using True by (simp add: sem_sym_scalar_def)
-          obtain a' \<Sigma>'' where rep: "reprep_scalar (table_of_laws L laws1) (sem_sym_scalar id s) = (a', \<Sigma>'')"
-            by (cases "reprep_scalar (table_of_laws L laws1) (sem_sym_scalar id s)") auto
-          from ASAssign AEOp de SymScalar not_real srv_eq rep
-          have ds1: "denote_s (sem_sym_vmap id vm) (table_of_laws L laws) (interp_stmt L st) =
-                     Some ((sem_sym_vmap id vm)(x \<mapsto> VScalar a'), \<Sigma>'')"
-            by (simp add: Let_def)
-          from ts have sub_s: "sym_leaves s \<subseteq> {..<length laws1}"
-            by (cases \<alpha>) (auto simp: sym_has_leaf_iff)
-          have all_\<zeta>: "\<forall>\<zeta>. \<zeta> \<notin> dom (sem_sym_vmap id vm) \<longrightarrow>
-                        ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VScalar a'), \<Sigma>'') \<approx>
-                        ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VScalar (sem_sym_scalar id s')), table_of_laws L laws') \<and>
-                        wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VScalar a')) \<Sigma>'' \<and>
-                        wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VScalar (sem_sym_scalar id s'))) (table_of_laws L laws')"
-          proof (intro allI impI)
-            fix \<zeta> assume "\<zeta> \<notin> dom (sem_sym_vmap id vm)"
-            from sym_reprep_scalar_sound[OF wfl wf_st1 sub_s srep rep, of \<zeta>]
-            show "((sem_sym_vmap id vm)(\<zeta> \<mapsto> VScalar a'), \<Sigma>'') \<approx>
-                  ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VScalar (sem_sym_scalar id s')), table_of_laws L laws') \<and>
-                  wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VScalar a')) \<Sigma>'' \<and>
-                  wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VScalar (sem_sym_scalar id s'))) (table_of_laws L laws')"
-              by (simp add: obs_equiv_def)
-          qed
-          from obs_equiv_fresh_to_x[OF _ all_\<zeta>, of x] fin_vm sem_vm'
-          have eq1': "wf_state ((sem_sym_vmap id vm)(x \<mapsto> VScalar a')) \<Sigma>'' \<and>
-                      ((sem_sym_vmap id vm)(x \<mapsto> VScalar a'), \<Sigma>'') \<approx> (sem_sym_vmap id vm', table_of_laws L laws')"
-            by auto
-          from lift_stmt[OF _ wfv' rvars _ ds1 eq1'] ASAssign AEOp l1 l2 dvm' show ?thesis by simp
-        qed
-      next
-        case (SymVec ss)
-        with rep_branch obtain ss' where
-          vrep: "sym_reprep_vec ss laws1 = (ss', laws')" and
-          vm'_eq: "vm' = vm(x \<mapsto> (\<tau>, SymVec ss'))"
-          by (cases "sym_reprep_vec ss laws1") auto
-        from tsv SymVec obtain \<alpha>s where
-          tau_eq: "\<tau> = TVec \<alpha>s" and ness: "ss \<noteq> []"
-          and l2ss: "list_all2 (sym_scalar_has_type (length laws1)) ss \<alpha>s"
-          by (cases \<tau>) auto
-        from sym_reprep_vec_type[OF l2ss vrep]
-        have l2: "length laws1 \<le> length laws'"
-          and l2ss': "list_all2 (sym_scalar_has_type (length laws')) ss' \<alpha>s" by blast+
-        from list_all2_lengthD[OF l2ss'] list_all2_lengthD[OF l2ss] ness
-        have ness': "ss' \<noteq> []" by auto
-        from vm'_eq fin_vm vm1 l2 ness' l2ss' tau_eq
-        have wfv': "sym_vmap_wf (length laws') vm'"
-          by (auto simp: sym_vmap_wf_def intro: sym_val_has_type_mono[OF _ l2])
-        have sem_vm': "sem_sym_vmap id vm' = (sem_sym_vmap id vm)(x \<mapsto> VVec (map (sem_sym_scalar id) ss'))"
-          using vm'_eq by (intro ext) (auto simp: sem_sym_vmap_def fun_upd_def)
-        have dvm': "dom vm' = dom vm \<union> {x}" using vm'_eq by auto
-        from de AEOp SymVec obtain w \<Sigma>a u where
-          de1: "denote_e (sem_sym_vmap id vm) (table_of_laws L laws) (interp_expr L e1) = Some (w, \<Sigma>a)" and
-          de2: "denote_e (sem_sym_vmap id vm) \<Sigma>a (interp_expr L e2) = Some (u, table_of_laws L laws1)" and
-          opv: "op_val w bop u = Some (VVec (map (sem_sym_scalar id) ss))"
-          by (auto split: option.splits prod.splits)
-        from opv have vops: "vec_op_scalars w bop u = Some (map (sem_sym_scalar id) ss)"
-          by (simp add: op_val_VVec_iff)
-        obtain cs_rep \<Sigma>'' where rep: "reprep_vec (table_of_laws L laws1) (map (sem_sym_scalar id) ss) = (cs_rep, \<Sigma>'')"
-          by (cases "reprep_vec (table_of_laws L laws1) (map (sem_sym_scalar id) ss)") auto
-        from ASAssign AEOp de1 de2 opv vops rep
-        have ds1: "denote_s (sem_sym_vmap id vm) (table_of_laws L laws) (interp_stmt L st) =
-                   Some ((sem_sym_vmap id vm)(x \<mapsto> VVec cs_rep), \<Sigma>'')"
-          by (simp add: Let_def)
-        have sub_ss': "\<forall>c \<in> set ss. sym_leaves c \<subseteq> {..<length laws1}"
-        proof
-          fix c assume c: "c \<in> set ss"
-          from c obtain i where i: "i < length ss" and ci: "ss ! i = c" by (meson in_set_conv_nth)
-          from i l2ss have "i < length \<alpha>s" and "sym_scalar_has_type (length laws1) c (\<alpha>s ! i)"
-            using ci by (auto simp: list_all2_conv_all_nth)
-          then show "sym_leaves c \<subseteq> {..<length laws1}"
-            by (cases "\<alpha>s ! i") (auto simp: sym_has_leaf_iff)
-        qed
-        have all_\<zeta>: "\<forall>\<zeta>. \<zeta> \<notin> dom (sem_sym_vmap id vm) \<longrightarrow>
-                      ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec cs_rep), \<Sigma>'') \<approx>
-                      ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss')), table_of_laws L laws') \<and>
-                      wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec cs_rep)) \<Sigma>'' \<and>
-                      wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss'))) (table_of_laws L laws')"
-        proof (intro allI impI)
-          fix \<zeta> assume "\<zeta> \<notin> dom (sem_sym_vmap id vm)"
-          from sym_reprep_vec_sound[OF wfl wf_st1 ness sub_ss' vrep rep, of \<zeta>]
-          show "((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec cs_rep), \<Sigma>'') \<approx>
-                ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss')), table_of_laws L laws') \<and>
-                wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec cs_rep)) \<Sigma>'' \<and>
-                wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VVec (map (sem_sym_scalar id) ss'))) (table_of_laws L laws')"
-            by (simp add: obs_equiv_def)
-        qed
-        from ness rep have nev: "VVec cs_rep \<noteq> VVec []"
-          by (cases ss) (auto simp: Let_def split: prod.splits)
-        from obs_equiv_fresh_to_x[OF _ all_\<zeta> nev, of x] fin_vm sem_vm'
-        have eq1': "wf_state ((sem_sym_vmap id vm)(x \<mapsto> VVec cs_rep)) \<Sigma>'' \<and>
-                    ((sem_sym_vmap id vm)(x \<mapsto> VVec cs_rep), \<Sigma>'') \<approx> (sem_sym_vmap id vm', table_of_laws L laws')"
-          by auto
-        from lift_stmt[OF _ wfv' rvars _ ds1 eq1'] ASAssign AEOp l1 l2 dvm' show ?thesis by simp
-      qed
+    with st_ok obtain \<tau> sv where
+      re: "sym_eval_ast_expr vm laws e = Some (\<tau>, sv, laws')" and
+      vm'_eq: "vm' = vm(x \<mapsto> (\<tau>, sv))"
+      by (auto split: option.splits prod.splits)
+    from sym_eval_ast_expr_sound[OF wfl wfv re] obtain v \<Sigma>1' where
+      ll: "length laws \<le> length laws'" and
+      tsv: "sym_val_has_type (length laws') sv \<tau>" and
+      de: "denote_e (sem_sym_vmap id vm) (table_of_laws L laws) (interp_expr L e) = Some (v, \<Sigma>1')" and
+      all_\<zeta>: "\<forall>\<zeta>. \<zeta> \<notin> dom vm \<longrightarrow>
+               ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v), \<Sigma>1') \<approx>
+               ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv), table_of_laws L laws') \<and>
+               wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v)) \<Sigma>1' \<and>
+               wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv)) (table_of_laws L laws')"
+      by blast
+    from vm'_eq fin_vm wfv ll tsv
+    have wfv': "sym_vmap_wf (length laws') vm'"
+      by (auto simp: sym_vmap_wf_def intro: sym_val_has_type_mono[OF _ ll])
+    have sem_vm': "sem_sym_vmap id vm' = (sem_sym_vmap id vm)(x \<mapsto> sem_sym_val id sv)"
+      using vm'_eq by (intro ext) (auto simp: sem_sym_vmap_def fun_upd_def)
+    from ASAssign de
+    have ds1: "denote_s (sem_sym_vmap id vm) (table_of_laws L laws) (interp_stmt L st) =
+               Some ((sem_sym_vmap id vm)(x \<mapsto> v), \<Sigma>1')" by simp
+    have rvars: "stmt_read_vars (interp_stmt L st) \<subseteq> dom vm"
+      using ASAssign sym_eval_ast_expr_names[OF re, of L] by simp
+    have dvm': "dom vm' = dom vm \<union> {x}" using vm'_eq by auto
+    have nev: "v \<noteq> VVec []"
+    proof -
+      from ex_fresh_vname[OF fin_vm] obtain \<zeta> where zn: "\<zeta> \<notin> dom vm" by blast
+      from all_\<zeta>[rule_format, OF zn]
+      have "wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v)) \<Sigma>1'" by blast
+      then show ?thesis by (auto simp: wf_state_def dest!: spec[where x=\<zeta>])
     qed
+    have all_\<zeta>': "\<forall>\<zeta>. \<zeta> \<notin> dom (sem_sym_vmap id vm) \<longrightarrow>
+            ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v), \<Sigma>1') \<approx>
+            ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv), table_of_laws L laws') \<and>
+            wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v)) \<Sigma>1' \<and>
+            wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv)) (table_of_laws L laws')"
+      using all_\<zeta> by simp
+    from obs_equiv_fresh_to_x[OF _ all_\<zeta>' nev, of x] fin_vm sem_vm'
+    have eq1': "wf_state ((sem_sym_vmap id vm)(x \<mapsto> v)) \<Sigma>1' \<and>
+                ((sem_sym_vmap id vm)(x \<mapsto> v), \<Sigma>1') \<approx> (sem_sym_vmap id vm', table_of_laws L laws')"
+      by auto
+    from lift_stmt[OF ll wfv' rvars _ ds1 eq1'] ASAssign dvm' show ?thesis by simp
   next
     case (ASUpdate x bop e)
     with st_ok obtain \<tau>x svx \<tau>e sve laws1 \<tau>' sv' where
@@ -2299,58 +2124,161 @@ proof -
       vm'_eq: "vm' = vm(x \<mapsto> (\<tau>', sv'))" and l1_eq: "laws' = laws1"
       by (auto split: option.splits prod.splits if_splits)
     from vx wfv have tsx: "sym_val_has_type (length laws) svx \<tau>x" unfolding sym_vmap_wf_def by blast
-    from sym_eval_ast_expr_sound[OF wfl wfv re]
-    have ll: "length laws \<le> length laws'" and tse: "sym_val_has_type (length laws') sve \<tau>e"
-      and de: "denote_e (sem_sym_vmap id vm) (table_of_laws L laws) (interp_expr L e) =
-               Some (sem_sym_val id sve, table_of_laws L laws')"
-      using l1_eq by auto
+    from sym_eval_ast_expr_sound[OF wfl wfv re] l1_eq obtain ve \<Sigma>1' where
+      ll: "length laws \<le> length laws'" and tse: "sym_val_has_type (length laws') sve \<tau>e" and
+      de: "denote_e (sem_sym_vmap id vm) (table_of_laws L laws) (interp_expr L e) = Some (ve, \<Sigma>1')" and
+      all_\<zeta>: "\<forall>\<zeta>. \<zeta> \<notin> dom vm \<longrightarrow>
+               ((sem_sym_vmap id vm)(\<zeta> \<mapsto> ve), \<Sigma>1') \<approx>
+               ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sve), table_of_laws L laws') \<and>
+               wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> ve)) \<Sigma>1' \<and>
+               wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sve)) (table_of_laws L laws')"
+      by blast
     from tsx ll have tsx': "sym_val_has_type (length laws') svx \<tau>x"
       using sym_val_has_type_mono by blast
     from sym_op_val_sound[OF sop tsx' tse, of id]
     have ts': "sym_val_has_type (length laws') sv' \<tau>'"
-      and opv: "op_val (sem_sym_val id svx) bop (sem_sym_val id sve) = Some (sem_sym_val id sv')"
+      and opv2: "op_val (sem_sym_val id svx) bop (sem_sym_val id sve) = Some (sem_sym_val id sv')"
       by blast+
     from vm'_eq fin_vm wfv ll ts'
     have wfv': "sym_vmap_wf (length laws') vm'"
       by (auto simp: sym_vmap_wf_def intro: sym_val_has_type_mono[OF _ ll])
     have sem_vm': "sem_sym_vmap id vm' = (sem_sym_vmap id vm)(x \<mapsto> sem_sym_val id sv')"
       using vm'_eq by (intro ext) (auto simp: sem_sym_vmap_def fun_upd_def)
-    from ASUpdate vx de opv sem_vm'
+    have step_upd:
+      "\<exists>u. op_val (sem_sym_val id svx) bop ve = Some u \<and>
+           (\<forall>\<zeta>'. \<zeta>' \<notin> insert \<zeta> (dom vm) \<longrightarrow>
+                 ((sem_sym_vmap id vm)(\<zeta>' \<mapsto> u), \<Sigma>1') \<approx>
+                 ((sem_sym_vmap id vm)(\<zeta>' \<mapsto> sem_sym_val id sv'), table_of_laws L laws') \<and>
+                 wf_state ((sem_sym_vmap id vm)(\<zeta>' \<mapsto> u)) \<Sigma>1' \<and>
+                 wf_state ((sem_sym_vmap id vm)(\<zeta>' \<mapsto> sem_sym_val id sv')) (table_of_laws L laws'))"
+      if zn: "\<zeta> \<notin> dom vm" and zx: "\<zeta> \<noteq> x" for \<zeta>
+    proof -
+      from all_\<zeta>[rule_format, OF zn]
+      have eq_e: "((sem_sym_vmap id vm)(\<zeta> \<mapsto> ve), \<Sigma>1') \<approx>
+                  ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sve), table_of_laws L laws')"
+        and wfa1: "wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> ve)) \<Sigma>1'"
+        and wfa2: "wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sve)) (table_of_laws L laws')"
+        by blast+
+      have h1x: "((sem_sym_vmap id vm)(\<zeta> \<mapsto> ve)) x = Some (sem_sym_val id svx)"
+        and h2x: "((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sve)) x = Some (sem_sym_val id svx)"
+        using vx zx by (simp_all add: sem_sym_vmap_def)
+      have h1z: "((sem_sym_vmap id vm)(\<zeta> \<mapsto> ve)) \<zeta> = Some ve"
+        and h2z: "((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sve)) \<zeta> = Some (sem_sym_val id sve)"
+        by simp_all
+      from fin_vm have "finite (insert \<zeta> (dom vm))" by simp
+      from ex_fresh_vname[OF this] obtain \<zeta>0 where z0n: "\<zeta>0 \<notin> dom ((sem_sym_vmap id vm)(\<zeta> \<mapsto> ve))" by auto
+      from A3_op_val_computing(1)[OF wfa1 wfa2 eq_e h1x h2x h1z h2z z0n, of bop] opv2
+      obtain u where opv1: "op_val (sem_sym_val id svx) bop ve = Some u" by auto
+      have all_sub: "((sem_sym_vmap id vm)(\<zeta>' \<mapsto> u), \<Sigma>1') \<approx>
+                     ((sem_sym_vmap id vm)(\<zeta>' \<mapsto> sem_sym_val id sv'), table_of_laws L laws') \<and>
+                     wf_state ((sem_sym_vmap id vm)(\<zeta>' \<mapsto> u)) \<Sigma>1' \<and>
+                     wf_state ((sem_sym_vmap id vm)(\<zeta>' \<mapsto> sem_sym_val id sv')) (table_of_laws L laws')"
+        if z'n: "\<zeta>' \<notin> insert \<zeta> (dom vm)" for \<zeta>'
+      proof -
+        from z'n have z'n1: "\<zeta>' \<notin> dom ((sem_sym_vmap id vm)(\<zeta> \<mapsto> ve))" by simp
+        from A3_op_val_computing(2)[OF wfa1 wfa2 eq_e h1x h2x h1z h2z z'n1 opv1 opv2]
+        have eq_c: "((sem_sym_vmap id vm)(\<zeta> \<mapsto> ve, \<zeta>' \<mapsto> u), \<Sigma>1') \<approx>
+                    ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sve, \<zeta>' \<mapsto> sem_sym_val id sv'), table_of_laws L laws')"
+          and wf1_c: "wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> ve, \<zeta>' \<mapsto> u)) \<Sigma>1'"
+          and wf2_c: "wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sve, \<zeta>' \<mapsto> sem_sym_val id sv')) (table_of_laws L laws')"
+          by blast+
+        have vm_z: "vm \<zeta> = None" using zn by (cases "vm \<zeta>") auto
+        have u1: "(((sem_sym_vmap id vm)(\<zeta> \<mapsto> ve, \<zeta>' \<mapsto> u))(\<zeta> := None)) = (sem_sym_vmap id vm)(\<zeta>' \<mapsto> u)"
+          and u2: "(((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sve, \<zeta>' \<mapsto> sem_sym_val id sv'))(\<zeta> := None)) =
+                   (sem_sym_vmap id vm)(\<zeta>' \<mapsto> sem_sym_val id sv')"
+          using vm_z z'n by (intro ext; auto simp: fun_upd_def sem_sym_vmap_def)+
+        from A2_forgetting[OF wf1_c wf2_c eq_c, of \<zeta>, unfolded u1 u2]
+        show ?thesis .
+      qed
+      from opv1 all_sub show ?thesis by blast
+    qed
+    from fin_vm have "finite (insert x (dom vm))" by simp
+    from ex_fresh_vname[OF this] obtain \<zeta>0 where z0n: "\<zeta>0 \<notin> dom vm" and z0x: "\<zeta>0 \<noteq> x" by auto
+    from step_upd[OF z0n z0x] obtain u where
+      opv1: "op_val (sem_sym_val id svx) bop ve = Some u" and
+      sub0: "\<forall>\<zeta>'. \<zeta>' \<notin> insert \<zeta>0 (dom vm) \<longrightarrow> wf_state ((sem_sym_vmap id vm)(\<zeta>' \<mapsto> u)) \<Sigma>1'"
+      by blast
+    have all_\<zeta>': "\<forall>\<zeta>'. \<zeta>' \<notin> dom (sem_sym_vmap id vm) \<longrightarrow>
+            ((sem_sym_vmap id vm)(\<zeta>' \<mapsto> u), \<Sigma>1') \<approx>
+            ((sem_sym_vmap id vm)(\<zeta>' \<mapsto> sem_sym_val id sv'), table_of_laws L laws') \<and>
+            wf_state ((sem_sym_vmap id vm)(\<zeta>' \<mapsto> u)) \<Sigma>1' \<and>
+            wf_state ((sem_sym_vmap id vm)(\<zeta>' \<mapsto> sem_sym_val id sv')) (table_of_laws L laws')"
+    proof (intro allI impI)
+      fix \<zeta>' assume z'n: "\<zeta>' \<notin> dom (sem_sym_vmap id vm)"
+      from fin_vm have "finite ({x, \<zeta>'} \<union> dom vm)" by simp
+      from ex_fresh_vname[OF this] obtain \<zeta> where zn: "\<zeta> \<notin> dom vm" and zx: "\<zeta> \<noteq> x" and zz': "\<zeta> \<noteq> \<zeta>'" by auto
+      from step_upd[OF zn zx] obtain u' where
+        opv1': "op_val (sem_sym_val id svx) bop ve = Some u'" and
+        all_sub: "\<forall>\<zeta>'. \<zeta>' \<notin> insert \<zeta> (dom vm) \<longrightarrow>
+                    ((sem_sym_vmap id vm)(\<zeta>' \<mapsto> u'), \<Sigma>1') \<approx>
+                    ((sem_sym_vmap id vm)(\<zeta>' \<mapsto> sem_sym_val id sv'), table_of_laws L laws') \<and>
+                    wf_state ((sem_sym_vmap id vm)(\<zeta>' \<mapsto> u')) \<Sigma>1' \<and>
+                    wf_state ((sem_sym_vmap id vm)(\<zeta>' \<mapsto> sem_sym_val id sv')) (table_of_laws L laws')"
+        by blast
+      from opv1 opv1' have "u' = u" by simp
+      with all_sub[rule_format, of \<zeta>'] z'n zz' show "((sem_sym_vmap id vm)(\<zeta>' \<mapsto> u), \<Sigma>1') \<approx>
+            ((sem_sym_vmap id vm)(\<zeta>' \<mapsto> sem_sym_val id sv'), table_of_laws L laws') \<and>
+            wf_state ((sem_sym_vmap id vm)(\<zeta>' \<mapsto> u)) \<Sigma>1' \<and>
+            wf_state ((sem_sym_vmap id vm)(\<zeta>' \<mapsto> sem_sym_val id sv')) (table_of_laws L laws')" by simp
+    qed
+    have nev: "u \<noteq> VVec []"
+    proof -
+      from fin_vm have "finite (insert \<zeta>0 (dom vm))" by simp
+      from ex_fresh_vname[OF this] obtain \<zeta>' where z'n: "\<zeta>' \<notin> insert \<zeta>0 (dom vm)" by auto
+      from sub0[rule_format, OF z'n]
+      show ?thesis by (auto simp: wf_state_def dest!: spec[where x=\<zeta>'])
+    qed
+    from obs_equiv_fresh_to_x[OF _ all_\<zeta>' nev, of x] fin_vm sem_vm'
+    have eq1': "wf_state ((sem_sym_vmap id vm)(x \<mapsto> u)) \<Sigma>1' \<and>
+                ((sem_sym_vmap id vm)(x \<mapsto> u), \<Sigma>1') \<approx> (sem_sym_vmap id vm', table_of_laws L laws')"
+      by auto
+    from ASUpdate vx de opv1
     have ds1: "denote_s (sem_sym_vmap id vm) (table_of_laws L laws) (interp_stmt L st) =
-               Some (sem_sym_vmap id vm', table_of_laws L laws')"
+               Some ((sem_sym_vmap id vm)(x \<mapsto> u), \<Sigma>1')"
       by (simp add: sem_sym_vmap_def)
     have rvars: "stmt_read_vars (interp_stmt L st) \<subseteq> dom vm"
       using ASUpdate vx sym_eval_ast_expr_names[OF re, of L] by auto
     have dvm': "dom vm' = dom vm \<union> {x}" using vm'_eq vx by auto
-    from wf_state_sem_sym_vmap[OF wfl wfv']
-    have eq1': "wf_state (sem_sym_vmap id vm') (table_of_laws L laws') \<and>
-                (sem_sym_vmap id vm', table_of_laws L laws') \<approx> (sem_sym_vmap id vm', table_of_laws L laws')"
-      by (simp add: obs_equiv_def)
     from lift_stmt[OF ll wfv' rvars _ ds1 eq1'] ASUpdate dvm' show ?thesis by simp
   next
     case (ASExpr e)
     with st_ok obtain \<tau> sv where
       re: "sym_eval_ast_expr vm laws e = Some (\<tau>, sv, laws')" and vm'_eq: "vm' = vm"
       by (cases "sym_eval_ast_expr vm laws e") auto
-    from sym_eval_ast_expr_sound[OF wfl wfv re]
-    have ll: "length laws \<le> length laws'"
-      and de: "denote_e (sem_sym_vmap id vm) (table_of_laws L laws) (interp_expr L e) =
-               Some (sem_sym_val id sv, table_of_laws L laws')"
-      by auto
+    from sym_eval_ast_expr_sound[OF wfl wfv re] obtain v \<Sigma>1' where
+      ll: "length laws \<le> length laws'" and
+      de: "denote_e (sem_sym_vmap id vm) (table_of_laws L laws) (interp_expr L e) = Some (v, \<Sigma>1')" and
+      all_\<zeta>: "\<forall>\<zeta>. \<zeta> \<notin> dom vm \<longrightarrow>
+               ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v), \<Sigma>1') \<approx>
+               ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv), table_of_laws L laws') \<and>
+               wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v)) \<Sigma>1' \<and>
+               wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv)) (table_of_laws L laws')"
+      by blast
     from vm'_eq wfv ll have wfv': "sym_vmap_wf (length laws') vm'"
       unfolding sym_vmap_wf_def using sym_val_has_type_mono by blast
     from ASExpr de vm'_eq
-    have ds1: "denote_s (sem_sym_vmap id vm) (table_of_laws L laws) (interp_stmt L st) =
-               Some (sem_sym_vmap id vm', table_of_laws L laws')"
+    have ds1': "denote_s (sem_sym_vmap id vm) (table_of_laws L laws) (interp_stmt L st) =
+                Some (sem_sym_vmap id vm', \<Sigma>1')"
       by simp
     have rvars: "stmt_read_vars (interp_stmt L st) \<subseteq> dom vm"
       using ASExpr sym_eval_ast_expr_names[OF re, of L] by simp
     have dvm': "dom vm' = dom vm \<union> {}" using vm'_eq by simp
-    from wf_state_sem_sym_vmap[OF wfl wfv']
-    have eq1': "wf_state (sem_sym_vmap id vm') (table_of_laws L laws') \<and>
-                (sem_sym_vmap id vm', table_of_laws L laws') \<approx> (sem_sym_vmap id vm', table_of_laws L laws')"
-      by (simp add: obs_equiv_def)
-    from lift_stmt[OF ll wfv' rvars _ ds1 eq1'] ASExpr dvm' show ?thesis by simp
+    from ex_fresh_vname[OF fin_vm] obtain \<zeta> where zn: "\<zeta> \<notin> dom vm" by blast
+    from all_\<zeta>[rule_format, OF zn]
+    have eqz: "((sem_sym_vmap id vm)(\<zeta> \<mapsto> v), \<Sigma>1') \<approx>
+               ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv), table_of_laws L laws')"
+      and wf1z: "wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v)) \<Sigma>1'"
+      and wf2z: "wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv)) (table_of_laws L laws')"
+      by blast+
+    have vm_z: "vm \<zeta> = None" using zn by (cases "vm \<zeta>") auto
+    have u1: "(((sem_sym_vmap id vm)(\<zeta> \<mapsto> v))(\<zeta> := None)) = sem_sym_vmap id vm'"
+      and u2: "(((sem_sym_vmap id vm)(\<zeta> \<mapsto> sem_sym_val id sv))(\<zeta> := None)) = sem_sym_vmap id vm'"
+      using vm_z vm'_eq by (intro ext; auto simp: fun_upd_def sem_sym_vmap_def)+
+    from A2_forgetting[OF wf1z wf2z eqz, of \<zeta>, unfolded u1 u2]
+    have eq1': "wf_state (sem_sym_vmap id vm') \<Sigma>1' \<and>
+                (sem_sym_vmap id vm', \<Sigma>1') \<approx> (sem_sym_vmap id vm', table_of_laws L laws')"
+      by blast
+    from lift_stmt[OF ll wfv' rvars _ ds1' eq1'] ASExpr dvm' show ?thesis by simp
   qed
 qed
 
@@ -2371,21 +2299,53 @@ proof (induction ss arbitrary: vm laws \<eta> \<Sigma>)
     using Nil.prems(2) .
   have ret_ok: "sym_eval_ast_expr vm laws ret = Some (TScalar \<alpha>, SymScalar s, laws'')"
     using Nil.prems(4) vm'_eq l'_eq by simp
-  from sym_eval_ast_expr_sound[OF wfl wfv' ret_ok]
-  have ts: "sym_scalar_has_type (length laws'') s \<alpha>"
-    and de1: "denote_e (sem_sym_vmap id vm) (table_of_laws L laws) (interp_expr L ret) =
-              Some (VScalar (sem_sym_scalar id s), table_of_laws L laws'')"
+  from sym_eval_ast_expr_sound[OF wfl wfv' ret_ok] obtain v \<Sigma>1'' where
+    ts_v: "sym_val_has_type (length laws'') (SymScalar s) (TScalar \<alpha>)" and
+    de1: "denote_e (sem_sym_vmap id vm) (table_of_laws L laws) (interp_expr L ret) = Some (v, \<Sigma>1'')" and
+    all_\<zeta>: "\<forall>\<zeta>. \<zeta> \<notin> dom vm \<longrightarrow>
+             ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v), \<Sigma>1'') \<approx>
+             ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VScalar (sem_sym_scalar id s)), table_of_laws L laws'') \<and>
+             wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v)) \<Sigma>1'' \<and>
+             wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VScalar (sem_sym_scalar id s))) (table_of_laws L laws'')"
     by auto
+  from ts_v have ts: "sym_scalar_has_type (length laws'') s \<alpha>" by simp
   from ts have sub_s: "sym_leaves s \<subseteq> {..<length laws''}"
     by (cases \<alpha>) (auto simp: sym_has_leaf_iff)
+  from wfv' have fin_vm: "finite (dom vm)" unfolding sym_vmap_wf_def by simp
+  from ex_fresh_vname[OF fin_vm] obtain \<zeta> where zn: "\<zeta> \<notin> dom vm" by blast
+  from all_\<zeta>[rule_format, OF zn]
+  have eq_\<zeta>: "((sem_sym_vmap id vm)(\<zeta> \<mapsto> v), \<Sigma>1'') \<approx>
+              ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VScalar (sem_sym_scalar id s)), table_of_laws L laws'')"
+    and wf1_\<zeta>: "wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v)) \<Sigma>1''"
+    and wf2_\<zeta>: "wf_state ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VScalar (sem_sym_scalar id s))) (table_of_laws L laws'')"
+    by blast+
+  from eq_\<zeta> have "sh ((sem_sym_vmap id vm)(\<zeta> \<mapsto> v)) \<zeta> = sh ((sem_sym_vmap id vm)(\<zeta> \<mapsto> VScalar (sem_sym_scalar id s))) \<zeta>"
+    by (simp add: obs_equiv_def obs_def)
+  then have shv: "shape_val v = shape_val (VScalar (sem_sym_scalar id s))" by (simp add: sh_def)
+  then obtain a where v_eq: "v = VScalar a" and sha: "shape_scalar a = shape_scalar (sem_sym_scalar id s)"
+    by (cases v) simp_all
+  have out_eq: "out_law \<Sigma>1'' a = out_law (table_of_laws L laws'') (sem_sym_scalar id s)"
+  proof (cases a)
+    case (SReal r)
+    with sha have "sem_sym_scalar id s = SReal r" by (cases "sem_sym_scalar id s") simp_all
+    with SReal show ?thesis by simp
+  next
+    case (SRV X1)
+    with sha obtain X2 where s2e: "sem_sym_scalar id s = SRV X2" by (cases "sem_sym_scalar id s") simp_all
+    have h1: "((sem_sym_vmap id vm)(\<zeta> \<mapsto> v)) \<zeta> = Some (VScalar (SRV X1))" using v_eq SRV by simp
+    have h2: "((sem_sym_vmap id vm)(\<zeta> \<mapsto> VScalar (sem_sym_scalar id s))) \<zeta> = Some (VScalar (SRV X2))"
+      using s2e by simp
+    from out_law_eq_of_obs_equiv[OF wf1_\<zeta> wf2_\<zeta> eq_\<zeta> h1 h2] SRV s2e show ?thesis by simp
+  qed
   from re have wf1: "wf_state (restrict_env (dom vm) \<eta>) \<Sigma>"
     and wf2: "wf_state (restrict_env (dom vm) (sem_sym_vmap id vm)) (table_of_laws L laws)"
     and eq: "(restrict_env (dom vm) \<eta>, \<Sigma>) \<approx> (restrict_env (dom vm) (sem_sym_vmap id vm), table_of_laws L laws)"
     unfolding region_equiv_def by simp_all
   have r_self: "restrict_env (dom vm) (sem_sym_vmap id vm) = sem_sym_vmap id vm"
     by (intro ext) (auto simp: restrict_env_def sem_sym_vmap_def)
-  from de1 have dp1: "denote_p (restrict_env (dom vm) (sem_sym_vmap id vm)) (table_of_laws L laws) (PReturn (interp_expr L ret)) =
-                      Some (out_law (table_of_laws L laws'') (sem_sym_scalar id s))"
+  from de1 v_eq out_eq
+  have dp1: "denote_p (restrict_env (dom vm) (sem_sym_vmap id vm)) (table_of_laws L laws) (PReturn (interp_expr L ret)) =
+             Some (out_law (table_of_laws L laws'') (sem_sym_scalar id s))"
     by (simp add: r_self)
   from A4_prog_abstraction[OF wf1 wf2 eq, of "PReturn (interp_expr L ret)"] dp1
   have dp0: "denote_p (restrict_env (dom vm) \<eta>) \<Sigma> (PReturn (interp_expr L ret)) =
@@ -2717,10 +2677,10 @@ lemma vkey_dom_lift_ir[simp]:
   "vkey x \<in> dom (lift_sym_ir ssa_s slots_s) \<longleftrightarrow> x \<in> dom ssa_s"
   by (auto simp: domIff)
 
-lemma denote_vec_assign_vars:
-  "denote_vec_assign \<eta> \<Sigma> (map (\<lambda>e. EVar (vkey e)) xs) =
+lemma denote_e_list_vars:
+  "denote_e_list \<eta> \<Sigma> (map (\<lambda>e. EVar (vkey e)) xs) =
    map_option (\<lambda>as. (as, \<Sigma>)) (lookup_scalars (\<lambda>k. \<eta> (vkey k)) xs)"
-  by (induction xs) (auto simp: commit_assign_scalar_def split: option.splits val.splits)
+  by (induction xs) (auto split: option.splits val.splits)
 
 lemma sym_lookup_scalars_sound:
   assumes "\<forall>x \<tau> sv. ssa_s x = Some (\<tau>, sv) \<longrightarrow> sym_val_has_type n sv \<tau>"
@@ -3093,12 +3053,12 @@ proof -
     have lk2': "lookup_scalars (\<lambda>k. ?\<eta>2 (vkey k)) elems = Some (map (sem_sym_scalar id) ss)"
       unfolding map_eq using lk2 .
     from ne lk2' have ds2: "denote_s ?\<eta>2 ?\<Sigma>2 ?stmt = Some (?\<eta>2(vkey dst \<mapsto> VVec (map (sem_sym_scalar id) ss)), ?\<Sigma>2)"
-      by (simp add: denote_vec_assign_vars)
+      by (simp add: denote_e_list_vars)
     from A4_stmt_abstraction(1)[OF wf1 wf2 eq, of ?stmt] ds2
     obtain \<eta>1' \<Sigma>1' where ds1: "denote_s ?\<eta>1 \<Sigma> ?stmt = Some (\<eta>1', \<Sigma>1')" by auto
     from ds1 ne obtain as where lk1: "lookup_scalars ssa elems = Some as"
       and e1': "\<eta>1' = ?\<eta>1(vkey dst \<mapsto> VVec as)" and s1': "\<Sigma>1' = \<Sigma>"
-      by (auto simp: denote_vec_assign_vars split: if_splits option.splits prod.splits)
+      by (auto simp: denote_e_list_vars split: if_splits option.splits prod.splits)
     from A4_stmt_abstraction(2)[OF wf1 wf2 eq ds1 ds2] e1' s1'
     have eq': "(?\<eta>1(vkey dst \<mapsto> VVec as), \<Sigma>) \<approx> (?\<eta>2(vkey dst \<mapsto> VVec (map (sem_sym_scalar id) ss)), ?\<Sigma>2)"
       and wf1': "wf_state (?\<eta>1(vkey dst \<mapsto> VVec as)) \<Sigma>"
@@ -3182,11 +3142,22 @@ proof -
     from obs_equiv_val_has_type[OF wf1 wf2 eq h1s h2s vt_s]
     obtain a where v_eq: "v = VScalar a" and st_a: "scalar_has_type \<Sigma> a TDist"
       by (cases v) auto
-    obtain a' \<Sigma>' where rep1: "reprep_scalar \<Sigma> a = (a', \<Sigma>')" by (cases "reprep_scalar \<Sigma> a") auto
-    obtain a2 \<Sigma>2' where rep2: "reprep_scalar ?\<Sigma>2 (sem_sym_scalar id s) = (a2, \<Sigma>2')"
-      by (cases "reprep_scalar ?\<Sigma>2 (sem_sym_scalar id s)") auto
+    from st_a obtain X1 where a_eq: "a = SRV X1" by (cases a) auto
+    from t_s have hl_s: "sym_has_leaf s" by simp
+    from hl_s have sem_s: "sem_sym_scalar id s = SRV (eval_sym_err id s)"
+      by (simp add: sem_sym_scalar_def)
+    obtain a' \<Sigma>' where rep1: "fresh_scalar_inst \<Sigma> a = (a', \<Sigma>')" by (cases "fresh_scalar_inst \<Sigma> a") auto
+    obtain a2 \<Sigma>2' where rep2: "fresh_scalar_inst ?\<Sigma>2 (sem_sym_scalar id s) = (a2, \<Sigma>2')"
+      by (cases "fresh_scalar_inst ?\<Sigma>2 (sem_sym_scalar id s)") auto
+    from a_eq rep1 have a'_eq: "a' = SRV (proj_inst (fresh_inst \<Sigma>))"
+      and sig'_eq: "\<Sigma>' = \<Sigma>(fresh_inst \<Sigma> \<mapsto> out_law \<Sigma> (SRV X1))"
+      by (auto simp: Let_def)
+    from sem_s rep2 have a2_eq: "a2 = SRV (proj_inst (fresh_inst ?\<Sigma>2))"
+      and sig2'_eq: "\<Sigma>2' = ?\<Sigma>2(fresh_inst ?\<Sigma>2 \<mapsto> out_law ?\<Sigma>2 (SRV (eval_sym_err id s)))"
+      by (auto simp: Let_def)
     from nmem dssa have nmem': "vkey dst \<notin> dom ?\<eta>1" by simp
-    from A4_reprep_scalar[OF wf1 wf2 eq h1s[unfolded v_eq] h2s nmem' rep1 rep2]
+    from A3_dist_indep_step[OF wf1 wf2 eq h1s[unfolded v_eq a_eq] h2s[unfolded sem_s] nmem' refl sig'_eq refl sig2'_eq]
+         a'_eq a2_eq
     have eq12: "(?\<eta>1(vkey dst \<mapsto> VScalar a'), \<Sigma>') \<approx> (?\<eta>2(vkey dst \<mapsto> VScalar a2), \<Sigma>2')"
       and wf1': "wf_state (?\<eta>1(vkey dst \<mapsto> VScalar a')) \<Sigma>'" by blast+
     from t_s have sub_s: "sym_leaves s \<subseteq> {..<length laws}" by (auto simp: sym_has_leaf_iff)
