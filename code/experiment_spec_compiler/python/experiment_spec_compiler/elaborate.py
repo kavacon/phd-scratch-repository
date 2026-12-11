@@ -39,6 +39,11 @@ class EDist:
 
 
 @dataclass(frozen=True)
+class EDistIndep:
+    expr: Expr
+
+
+@dataclass(frozen=True)
 class EOp:
     op: BinOp
     lhs: Expr
@@ -50,7 +55,7 @@ class EVec:
     elements: tuple[Expr, ...]
 
 
-Expr = Union[EReal, EVar, EDist, EOp, EVec]
+Expr = Union[EReal, EVar, EDist, EDistIndep, EOp, EVec]
 
 
 @dataclass(frozen=True)
@@ -190,6 +195,7 @@ class _Parser:
     def __init__(self, tokens: list[_Token]) -> None:
         self.tokens = tokens
         self.pos = 0
+        self.bound_vars: set[str] = set()
 
     def peek(self, offset: int = 0) -> _Token:
         idx = self.pos + offset
@@ -228,6 +234,7 @@ class _Parser:
             self.advance()
             expr = self.parse_expr()
             self.expect("SEMI", "';'")
+            self.bound_vars.add(name)
             return SAssign(name, expr)
         if tok.kind == "IDENT" and nxt.kind == "UPDATE_OP":
             name = self.advance().value
@@ -276,9 +283,17 @@ class _Parser:
         if tok.kind == "DIST":
             self.advance()
             self.expect("LPAREN", "'('")
-            law_tok = self.expect("IDENT", "distribution law identifier")
+            if self.peek().kind == "RPAREN":
+                raise ParseError(f"empty 'dist()' is forbidden at offset {self.peek().pos}")
+            if self.peek().kind == "IDENT" and self.peek(1).kind == "RPAREN":
+                ident_tok = self.advance()
+                self.expect("RPAREN", "')'")
+                if ident_tok.value in self.bound_vars:
+                    return EDistIndep(EVar(ident_tok.value))
+                return EDist(ident_tok.value)
+            inner = self.parse_expr()
             self.expect("RPAREN", "')'")
-            return EDist(law_tok.value)
+            return EDistIndep(inner)
         if tok.kind == "IDENT":
             self.advance()
             return EVar(tok.value)
@@ -315,10 +330,6 @@ class ElaborationResult:
     prog: Prog
     mlir_pre: str
     return_type: ScalarTy
-
-
-def _is_var_or_dist(expr: Expr) -> bool:
-    return isinstance(expr, (EVar, EDist))
 
 
 class _Builder:
@@ -373,6 +384,15 @@ class _Builder:
             ssa = self._fresh()
             self._emit(f'{ssa} = vdist.dist "{expr.law}" : !vdist.dist<!vdist.real>')
             return ssa, DIST
+        if isinstance(expr, EDistIndep):
+            val, ty = self.emit_expr(expr.expr)
+            if ty != DIST:
+                raise ElaborationError(
+                    f"dist(...) re-preparation requires {DIST.mlir}, got {ty.mlir}"
+                )
+            ssa = self._fresh()
+            self._emit(f"{ssa} = vdist.instance {val} : {DIST.mlir} -> {DIST.mlir}")
+            return ssa, DIST
         if isinstance(expr, EOp):
             lhs, lty = self.emit_expr(expr.lhs)
             rhs, rty = self.emit_expr(expr.rhs)
@@ -396,62 +416,11 @@ class _Builder:
             return ssa, vec_ty
         raise TypeError(f"unexpected expr node: {expr!r}")
 
-    def _commit_assign_scalar(self, expr: Expr, val: str, ty: ScalarTy) -> str:
-        if _is_var_or_dist(expr) or ty == REAL:
-            return val
-        inst = self._fresh()
-        self._emit(f"{inst} = vdist.instance {val} : {ty.mlir} -> {ty.mlir}")
-        return inst
-
-    def _reprep_vec(self, vec_val: str, vec_ty: VecTy) -> str:
-        if all(elem == REAL for elem in vec_ty.elements):
-            return vec_val
-        repacked: list[str] = []
-        for idx, elem_ty in enumerate(vec_ty.elements):
-            extracted = self._fresh()
-            self._emit(f"{extracted} = vdist.extract {vec_val}[{idx}] : {vec_ty.mlir} -> {elem_ty.mlir}")
-            if elem_ty == DIST:
-                inst = self._fresh()
-                self._emit(f"{inst} = vdist.instance {extracted} : {elem_ty.mlir} -> {elem_ty.mlir}")
-                repacked.append(inst)
-            else:
-                repacked.append(extracted)
-        res = self._fresh()
-        val_list = ", ".join(repacked)
-        ty_list = ", ".join(t.mlir for t in vec_ty.elements)
-        self._emit(f"{res} = vdist.vec ({val_list}) : ({ty_list}) -> {vec_ty.mlir}")
-        return res
-
     def emit_stmt(self, stmt: Stmt) -> None:
         if isinstance(stmt, SAssign):
-            expr = stmt.expr
-            if isinstance(expr, EVec):
-                if not expr.elements:
-                    raise ElaborationError("vector must be non-empty")
-                vals: list[str] = []
-                tys: list[ScalarTy] = []
-                for elem in expr.elements:
-                    v, ty = self.emit_expr(elem)
-                    if not isinstance(ty, ScalarTy):
-                        raise ElaborationError(f"nested vectors are not permitted: {ty.mlir}")
-                    vals.append(self._commit_assign_scalar(elem, v, ty))
-                    tys.append(ty)
-                vec_ty = VecTy(tuple(tys))
-                vec_ssa = self._fresh()
-                val_list = ", ".join(vals)
-                ty_list = ", ".join(t.mlir for t in tys)
-                self._emit(f"{vec_ssa} = vdist.vec ({val_list}) : ({ty_list}) -> {vec_ty.mlir}")
-                slot = self._slot_for(stmt.name, vec_ty)
-                self._emit(f"memref.store {vec_ssa}, {slot}[] : memref<{vec_ty.mlir}>")
-                return
-
-            val, ty = self.emit_expr(expr)
-            if isinstance(ty, ScalarTy):
-                final_val = self._commit_assign_scalar(expr, val, ty)
-            else:
-                final_val = val if _is_var_or_dist(expr) else self._reprep_vec(val, ty)
+            val, ty = self.emit_expr(stmt.expr)
             slot = self._slot_for(stmt.name, ty)
-            self._emit(f"memref.store {final_val}, {slot}[] : memref<{ty.mlir}>")
+            self._emit(f"memref.store {val}, {slot}[] : memref<{ty.mlir}>")
             return
 
         if isinstance(stmt, SUpdate):
