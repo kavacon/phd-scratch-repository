@@ -189,64 +189,52 @@ lemma history_replay_scalar_law_gen:
   assumes wf1: "wf_state \<eta>1 \<Sigma>1" and wf2: "wf_state \<eta>2 \<Sigma>2"
     and eq: "(\<eta>1, \<Sigma>1) \<approx> (\<eta>2, \<Sigma>2)"
     and wf1': "wf_table \<Sigma>1'" and ext1': "\<Sigma>1 \<sqsubseteq> \<Sigma>1'"
-    and wfa: "wf_scalar a" and roa: "reads_only_scalar (dom \<Sigma>2) a"
-    and wfb: "wf_scalar b" and rob: "reads_only_scalar (dom \<Sigma>1' - dom \<Sigma>1) b"
-    and shab: "shape_scalar b = shape_scalar a"
-    and same_out: "out_law \<Sigma>1' b = out_law \<Sigma>2 a"
-    and rep: "reprep_scalar \<Sigma>2 a = (a', \<Sigma>2')"
+    and rvX: "is_rv X" and roX: "reads_only_rv (dom \<Sigma>2) X"
+    and rvY: "is_rv Y" and roY: "reads_only_rv (dom \<Sigma>1' - dom \<Sigma>1) Y"
+    and same_out: "out_law \<Sigma>1' (SRV Y) = out_law \<Sigma>2 (SRV X)"
     and nmem: "\<zeta> \<notin> dom \<eta>1"
-  shows "(\<eta>1(\<zeta> \<mapsto> VScalar b), \<Sigma>1') \<approx> (\<eta>2(\<zeta> \<mapsto> VScalar a'), \<Sigma>2') \<and>
-         wf_state (\<eta>1(\<zeta> \<mapsto> VScalar b)) \<Sigma>1' \<and>
-         wf_state (\<eta>2(\<zeta> \<mapsto> VScalar a')) \<Sigma>2' \<and>
+  shows "let s = fresh_inst \<Sigma>2; \<Sigma>2' = \<Sigma>2(s \<mapsto> out_law \<Sigma>2 (SRV X)) in
+         (\<eta>1(\<zeta> \<mapsto> VScalar (SRV Y)), \<Sigma>1') \<approx> (\<eta>2(\<zeta> \<mapsto> VScalar (SRV (proj_inst s))), \<Sigma>2') \<and>
+         wf_state (\<eta>1(\<zeta> \<mapsto> VScalar (SRV Y))) \<Sigma>1' \<and>
+         wf_state (\<eta>2(\<zeta> \<mapsto> VScalar (SRV (proj_inst s)))) \<Sigma>2' \<and>
          \<Sigma>2 \<sqsubseteq> \<Sigma>2'"
 proof -
   from wf2 have wft2: "wf_table \<Sigma>2" unfolding wf_state_def by simp
-  from E1_reprep_scalar[OF wft2 wfa roa rep]
-  have wf2': "wf_table \<Sigma>2'" and ext2': "\<Sigma>2 \<sqsubseteq> \<Sigma>2'" and wfa': "wf_scalar a'" by auto
-  show ?thesis
-  proof (cases a)
-    case (SReal r)
-    with shab rep have b_eq: "b = SReal r" and a'_eq: "a' = SReal r" and s2': "\<Sigma>2' = \<Sigma>2"
-      by (cases b; simp)+
-    from A2_new_instances[OF wf1 wf2 eq nmem wf1' wf2' ext1' ext2', of "VScalar b" "VScalar a'"]
-         val_rv_law_scalar_eq[OF wf1', of b] val_rv_law_scalar_eq[OF wf2', of a'] b_eq a'_eq
-    show ?thesis using ext2' by simp
-  next
-    case (SRV X)
-    with shab obtain Y where b_eq: "b = SRV Y" by (cases b) simp_all
-    let ?s = "fresh_inst \<Sigma>2" and ?\<mu> = "out_law \<Sigma>2 (SRV X)"
-    from rep SRV have a'_eq: "a' = SRV (proj_inst ?s)" and s2': "\<Sigma>2' = \<Sigma>2(?s \<mapsto> ?\<mu>)" by (simp_all add: Let_def)
-    from wft2 fresh_inst_notin_dom have fs: "?s \<notin> dom \<Sigma>2" unfolding wf_table_def by simp
-    from is_err_law_out_law[OF wft2 wfa] SRV have err: "is_err_law ?\<mu>" by simp
-    have ro_s0: "reads_only_scalar {?s} a'"
-      by (auto simp: a'_eq reads_only_rv_def proj_inst_def dest: fun_cong[where x="?s"])
-    have s_sub: "{?s} \<subseteq> dom \<Sigma>2' - dom \<Sigma>2" using s2' fs by auto
-    from F1_enlarge_scalar[OF ro_s0 s_sub] have ro_s: "reads_only_scalar (dom \<Sigma>2' - dom \<Sigma>2) a'" .
-    from same_out SRV b_eq have out_Y: "out_law \<Sigma>1' (SRV Y) = ?\<mu>" by simp
-    have vrl: "val_rv_law \<Sigma>1' (VScalar b) = val_rv_law \<Sigma>2' (VScalar a')"
-      using val_rv_law_scalar_eq[OF wf1' wfb] PiM_singleton_distr[OF err]
-            val_rv_law_proj_inst[OF wft2 fs err] b_eq out_Y s2' a'_eq by simp
-    have shv: "shape_val (VScalar b) = shape_val (VScalar a')"
-      using b_eq a'_eq by simp
-    from wfb rob have ok1: "wf_val (VScalar b) \<and> reads_only_val (dom \<Sigma>1' - dom \<Sigma>1) (VScalar b)" by simp
-    from wfa' ro_s have ok2: "wf_val (VScalar a') \<and> reads_only_val (dom \<Sigma>2' - dom \<Sigma>2) (VScalar a')" by simp
-    from A2_new_instances[OF wf1 wf2 eq nmem wf1' wf2' ext1' ext2', of "VScalar b" "VScalar a'"]
-         shv ok1 ok2 vrl ext2'
-    show ?thesis by simp
-  qed
+  let ?s = "fresh_inst \<Sigma>2" and ?\<mu> = "out_law \<Sigma>2 (SRV X)"
+  let ?\<Sigma>2' = "\<Sigma>2(?s \<mapsto> ?\<mu>)"
+  from rvX have wfa: "wf_scalar (SRV X)" by simp
+  from rvY have wfb: "wf_scalar (SRV Y)" by simp
+  from is_err_law_out_law[OF wft2 wfa] have err: "is_err_law ?\<mu>" .
+  from E1_new_inst[OF wft2 err refl refl]
+  have wf2': "wf_table ?\<Sigma>2'" and ext2': "\<Sigma>2 \<sqsubseteq> ?\<Sigma>2'"
+    and rv_s: "is_rv (proj_inst ?s)" by simp_all
+  from wft2 fresh_inst_notin_dom have fs: "?s \<notin> dom \<Sigma>2" unfolding wf_table_def by simp
+  have ro_s0: "reads_only_scalar {?s} (SRV (proj_inst ?s))"
+    by (auto simp: reads_only_rv_def proj_inst_def dest: fun_cong[where x="?s"])
+  have s_sub: "{?s} \<subseteq> dom ?\<Sigma>2' - dom \<Sigma>2" using fs by auto
+  from F1_enlarge_scalar[OF ro_s0 s_sub] have ro_s: "reads_only_scalar (dom ?\<Sigma>2' - dom \<Sigma>2) (SRV (proj_inst ?s))" .
+  have vrl: "val_rv_law \<Sigma>1' (VScalar (SRV Y)) = val_rv_law ?\<Sigma>2' (VScalar (SRV (proj_inst ?s)))"
+    using val_rv_law_scalar_eq[OF wf1' wfb] PiM_singleton_distr[OF err]
+          val_rv_law_proj_inst[OF wft2 fs err] same_out by simp
+  have shv: "shape_val (VScalar (SRV Y)) = shape_val (VScalar (SRV (proj_inst ?s)))" by simp
+  from roY have ok1: "wf_val (VScalar (SRV Y)) \<and> reads_only_val (dom \<Sigma>1' - dom \<Sigma>1) (VScalar (SRV Y))"
+    using rvY by simp
+  from rv_s ro_s have ok2: "wf_val (VScalar (SRV (proj_inst ?s))) \<and> reads_only_val (dom ?\<Sigma>2' - dom \<Sigma>2) (VScalar (SRV (proj_inst ?s)))"
+    by simp
+  from A2_new_instances[OF wf1 wf2 eq nmem wf1' wf2' ext1' ext2' shv] ok1 ok2 vrl ext2'
+  show ?thesis by (simp add: Let_def)
 qed
 
 lemma history_replay_scalar_law:
   assumes wf: "wf_state \<eta> \<Sigma>"
     and wf': "wf_table \<Sigma>'" and ext: "\<Sigma> \<sqsubseteq> \<Sigma>'"
-    and wfa: "wf_scalar a" and roa: "reads_only_scalar (dom \<Sigma>) a"
-    and wfb: "wf_scalar b" and rob: "reads_only_scalar (dom \<Sigma>' - dom \<Sigma>) b"
-    and shab: "shape_scalar b = shape_scalar a"
-    and same_out: "out_law \<Sigma>' b = out_law \<Sigma> a"
-    and rep: "reprep_scalar \<Sigma> a = (a', \<Sigma>'')"
-  shows "(\<eta>(x \<mapsto> VScalar b), \<Sigma>') \<approx> (\<eta>(x \<mapsto> VScalar a'), \<Sigma>'') \<and>
-         wf_state (\<eta>(x \<mapsto> VScalar b)) \<Sigma>' \<and>
-         wf_state (\<eta>(x \<mapsto> VScalar a')) \<Sigma>'' \<and>
+    and rvX: "is_rv X" and roX: "reads_only_rv (dom \<Sigma>) X"
+    and rvY: "is_rv Y" and roY: "reads_only_rv (dom \<Sigma>' - dom \<Sigma>) Y"
+    and same_out: "out_law \<Sigma>' (SRV Y) = out_law \<Sigma> (SRV X)"
+  shows "let s = fresh_inst \<Sigma>; \<Sigma>'' = \<Sigma>(s \<mapsto> out_law \<Sigma> (SRV X)) in
+         (\<eta>(x \<mapsto> VScalar (SRV Y)), \<Sigma>') \<approx> (\<eta>(x \<mapsto> VScalar (SRV (proj_inst s))), \<Sigma>'') \<and>
+         wf_state (\<eta>(x \<mapsto> VScalar (SRV Y))) \<Sigma>' \<and>
+         wf_state (\<eta>(x \<mapsto> VScalar (SRV (proj_inst s)))) \<Sigma>'' \<and>
          \<Sigma> \<sqsubseteq> \<Sigma>''"
 proof -
   let ?\<eta>0 = "\<eta>(x := None)"
@@ -255,74 +243,218 @@ proof -
   have wf0: "wf_state ?\<eta>0 \<Sigma>" by simp
   have eq0: "(?\<eta>0, \<Sigma>) \<approx> (?\<eta>0, \<Sigma>)" by (simp add: obs_equiv_def)
   have nm0: "x \<notin> dom ?\<eta>0" by simp
-  have u1: "?\<eta>0(x \<mapsto> VScalar b) = \<eta>(x \<mapsto> VScalar b)" and u2: "?\<eta>0(x \<mapsto> VScalar a') = \<eta>(x \<mapsto> VScalar a')"
+  have u1: "?\<eta>0(x \<mapsto> VScalar (SRV Y)) = \<eta>(x \<mapsto> VScalar (SRV Y))"
+    and u2: "?\<eta>0(x \<mapsto> VScalar (SRV (proj_inst (fresh_inst \<Sigma>)))) =
+             \<eta>(x \<mapsto> VScalar (SRV (proj_inst (fresh_inst \<Sigma>))))"
     by (intro HOL.ext; auto simp: fun_upd_def)+
-  from history_replay_scalar_law_gen[OF wf0 wf0 eq0 wf' ext wfa roa wfb rob shab same_out rep nm0]
-  show ?thesis unfolding u1 u2 .
+  from history_replay_scalar_law_gen[OF wf0 wf0 eq0 wf' ext rvX roX rvY roY same_out nm0]
+  show ?thesis by (simp add: Let_def u1 u2)
 qed
 
 lemma history_replay_scalar:
   assumes wf: "wf_state \<eta> \<Sigma>"
     and wf': "wf_table \<Sigma>'" and ext: "\<Sigma> \<sqsubseteq> \<Sigma>'"
-    and wfa: "wf_scalar a" and fin: "finite T" and Tsub: "T \<subseteq> dom \<Sigma>" and roa: "reads_only_scalar T a"
+    and rvX: "is_rv X" and fin: "finite T" and Tsub: "T \<subseteq> dom \<Sigma>" and roX: "reads_only_rv T X"
     and inj: "inj_on \<pi> T" and disj: "\<pi> ` T \<subseteq> dom \<Sigma>' - dom \<Sigma>"
     and same_law: "\<forall>t \<in> T. \<Sigma>' (\<pi> t) = \<Sigma> t"
-    and rep: "reprep_scalar \<Sigma> a = (a', \<Sigma>'')"
-  shows "(\<eta>(x \<mapsto> VScalar (replay_scalar \<pi> a)), \<Sigma>') \<approx> (\<eta>(x \<mapsto> VScalar a'), \<Sigma>'') \<and>
-         wf_state (\<eta>(x \<mapsto> VScalar (replay_scalar \<pi> a))) \<Sigma>' \<and>
-         wf_state (\<eta>(x \<mapsto> VScalar a')) \<Sigma>'' \<and>
+  shows "let s = fresh_inst \<Sigma>; \<Sigma>'' = \<Sigma>(s \<mapsto> out_law \<Sigma> (SRV X)) in
+         (\<eta>(x \<mapsto> VScalar (SRV (replay_rv \<pi> X))), \<Sigma>') \<approx> (\<eta>(x \<mapsto> VScalar (SRV (proj_inst s))), \<Sigma>'') \<and>
+         wf_state (\<eta>(x \<mapsto> VScalar (SRV (replay_rv \<pi> X)))) \<Sigma>' \<and>
+         wf_state (\<eta>(x \<mapsto> VScalar (SRV (proj_inst s)))) \<Sigma>'' \<and>
          \<Sigma> \<sqsubseteq> \<Sigma>''"
 proof -
   from wf have wft: "wf_table \<Sigma>" unfolding wf_state_def by simp
-  from F1_enlarge_scalar[OF roa Tsub] have ro_dom: "reads_only_scalar (dom \<Sigma>) a" .
-  have props: "wf_scalar (replay_scalar \<pi> a) \<and>
-               reads_only_scalar (\<pi> ` T) (replay_scalar \<pi> a) \<and>
-               out_law \<Sigma>' (replay_scalar \<pi> a) = out_law \<Sigma> a \<and>
-               shape_scalar (replay_scalar \<pi> a) = shape_scalar a"
-  proof (cases a)
-    case (SReal r)
-    then show ?thesis by simp
-  next
-    case (SRV X)
-    with wfa roa have rv: "is_rv X" and roX: "reads_only_rv T X" by simp_all
-    from replay_rv_wf[OF rv fin roX]
-         replay_rv_marginal[OF wft wf' fin rv roX inj same_law] SRV
-    show ?thesis by simp
-  qed
-  then have wfb: "wf_scalar (replay_scalar \<pi> a)"
-    and rob_T: "reads_only_scalar (\<pi> ` T) (replay_scalar \<pi> a)"
-    and same_out: "out_law \<Sigma>' (replay_scalar \<pi> a) = out_law \<Sigma> a"
-    and shab: "shape_scalar (replay_scalar \<pi> a) = shape_scalar a" by blast+
-  from F1_enlarge_scalar[OF rob_T disj] have rob: "reads_only_scalar (dom \<Sigma>' - dom \<Sigma>) (replay_scalar \<pi> a)" .
-  from history_replay_scalar_law[OF wf wf' ext wfa ro_dom wfb rob shab same_out rep]
+  from F1_enlarge_rv[OF roX Tsub] have ro_dom: "reads_only_rv (dom \<Sigma>) X" .
+  from replay_rv_wf[OF rvX fin roX]
+       replay_rv_marginal[OF wft wf' fin rvX roX inj same_law]
+  have rvY: "is_rv (replay_rv \<pi> X)"
+    and roY_T: "reads_only_rv (\<pi> ` T) (replay_rv \<pi> X)"
+    and same_out: "out_law \<Sigma>' (SRV (replay_rv \<pi> X)) = out_law \<Sigma> (SRV X)" by blast+
+  from F1_enlarge_rv[OF roY_T disj]
+  have roY: "reads_only_rv (dom \<Sigma>' - dom \<Sigma>) (replay_rv \<pi> X)" .
+  from history_replay_scalar_law[OF wf wf' ext rvX ro_dom rvY roY same_out]
   show ?thesis .
 qed
 
 theorem history_replay_prog_equiv:
   assumes wf: "wf_state \<eta> \<Sigma>"
     and wf': "wf_table \<Sigma>'" and ext: "\<Sigma> \<sqsubseteq> \<Sigma>'"
-    and wfa: "wf_scalar a" and fin: "finite T" and Tsub: "T \<subseteq> dom \<Sigma>" and roa: "reads_only_scalar T a"
+    and rvX: "is_rv X" and fin: "finite T" and Tsub: "T \<subseteq> dom \<Sigma>" and roX: "reads_only_rv T X"
     and inj: "inj_on \<pi> T" and disj: "\<pi> ` T \<subseteq> dom \<Sigma>' - dom \<Sigma>"
     and same_law: "\<forall>t \<in> T. \<Sigma>' (\<pi> t) = \<Sigma> t"
-    and rep: "reprep_scalar \<Sigma> a = (a', \<Sigma>'')"
-  shows "denote_p (\<eta>(x \<mapsto> VScalar (replay_scalar \<pi> a))) \<Sigma>' p =
-         denote_p (\<eta>(x \<mapsto> VScalar a')) \<Sigma>'' p"
-    and "eval_p (\<eta>(x \<mapsto> VScalar (replay_scalar \<pi> a))) \<Sigma>' p \<mu> \<longleftrightarrow>
-         eval_p (\<eta>(x \<mapsto> VScalar a')) \<Sigma>'' p \<mu>"
+  shows "let s = fresh_inst \<Sigma> in
+         denote_p (\<eta>(x \<mapsto> VScalar (SRV (replay_rv \<pi> X)))) \<Sigma>' p =
+         denote_p (\<eta>(x \<mapsto> VScalar (SRV (proj_inst s)))) (\<Sigma>(s \<mapsto> out_law \<Sigma> (SRV X))) p"
+    and "let s = fresh_inst \<Sigma> in
+         eval_p (\<eta>(x \<mapsto> VScalar (SRV (replay_rv \<pi> X)))) \<Sigma>' p \<mu> \<longleftrightarrow>
+         eval_p (\<eta>(x \<mapsto> VScalar (SRV (proj_inst s)))) (\<Sigma>(s \<mapsto> out_law \<Sigma> (SRV X))) p \<mu>"
 proof -
-  from history_replay_scalar[OF wf wf' ext wfa fin Tsub roa inj disj same_law rep]
-  have eq: "(\<eta>(x \<mapsto> VScalar (replay_scalar \<pi> a)), \<Sigma>') \<approx> (\<eta>(x \<mapsto> VScalar a'), \<Sigma>'')"
-    and w1: "wf_state (\<eta>(x \<mapsto> VScalar (replay_scalar \<pi> a))) \<Sigma>'"
-    and w2: "wf_state (\<eta>(x \<mapsto> VScalar a')) \<Sigma>''" by blast+
+  from history_replay_scalar[OF wf wf' ext rvX fin Tsub roX inj disj same_law, of x]
+  have eq: "(\<eta>(x \<mapsto> VScalar (SRV (replay_rv \<pi> X))), \<Sigma>') \<approx>
+            (\<eta>(x \<mapsto> VScalar (SRV (proj_inst (fresh_inst \<Sigma>)))), \<Sigma>(fresh_inst \<Sigma> \<mapsto> out_law \<Sigma> (SRV X)))"
+    and w1: "wf_state (\<eta>(x \<mapsto> VScalar (SRV (replay_rv \<pi> X)))) \<Sigma>'"
+    and w2: "wf_state (\<eta>(x \<mapsto> VScalar (SRV (proj_inst (fresh_inst \<Sigma>))))) (\<Sigma>(fresh_inst \<Sigma> \<mapsto> out_law \<Sigma> (SRV X)))"
+    by (auto simp: Let_def)
   from A4_prog_abstraction[OF w1 w2 eq, of p]
-  show "denote_p (\<eta>(x \<mapsto> VScalar (replay_scalar \<pi> a))) \<Sigma>' p =
-        denote_p (\<eta>(x \<mapsto> VScalar a')) \<Sigma>'' p" .
-  then show "eval_p (\<eta>(x \<mapsto> VScalar (replay_scalar \<pi> a))) \<Sigma>' p \<mu> \<longleftrightarrow>
-             eval_p (\<eta>(x \<mapsto> VScalar a')) \<Sigma>'' p \<mu>"
-    using A1_adequacy_p by simp
+  show "let s = fresh_inst \<Sigma> in
+        denote_p (\<eta>(x \<mapsto> VScalar (SRV (replay_rv \<pi> X)))) \<Sigma>' p =
+        denote_p (\<eta>(x \<mapsto> VScalar (SRV (proj_inst s)))) (\<Sigma>(s \<mapsto> out_law \<Sigma> (SRV X))) p"
+    by (simp add: Let_def)
+  then show "let s = fresh_inst \<Sigma> in
+             eval_p (\<eta>(x \<mapsto> VScalar (SRV (replay_rv \<pi> X)))) \<Sigma>' p \<mu> \<longleftrightarrow>
+             eval_p (\<eta>(x \<mapsto> VScalar (SRV (proj_inst s)))) (\<Sigma>(s \<mapsto> out_law \<Sigma> (SRV X))) p \<mu>"
+    using A1_adequacy_p by (simp add: Let_def)
 qed
 
-section \<open>History Replay for Vector Re-preparation (\<open>reprep_vec\<close>)\<close>
+section \<open>History Replay for \<open>E_Dist_Indep\<close>\<close>
+
+theorem history_replay_dist_indep_step:
+  assumes wf1: "wf_state \<eta>1 \<Sigma>1" and wf2: "wf_state \<eta>2 \<Sigma>2"
+    and eq: "(\<eta>1, \<Sigma>1) \<approx> (\<eta>2, \<Sigma>2)"
+    and h1: "\<eta>1 z = Some (VScalar (SRV X1))" and h2: "\<eta>2 z = Some (VScalar (SRV X2))"
+    and wf2': "wf_table \<Sigma>2'" and ext2': "\<Sigma>2 \<sqsubseteq> \<Sigma>2'"
+    and fin: "finite T" and Tsub: "T \<subseteq> dom \<Sigma>2" and roX2: "reads_only_rv T X2"
+    and inj: "inj_on \<pi> T" and disj: "\<pi> ` T \<subseteq> dom \<Sigma>2' - dom \<Sigma>2"
+    and same_law: "\<forall>t \<in> T. \<Sigma>2' (\<pi> t) = \<Sigma>2 t"
+    and nmem: "\<zeta> \<notin> dom \<eta>1"
+  shows "let s1 = fresh_inst \<Sigma>1; \<Sigma>1' = \<Sigma>1(s1 \<mapsto> out_law \<Sigma>1 (SRV X1)) in
+         (\<eta>1(\<zeta> \<mapsto> VScalar (SRV (proj_inst s1))), \<Sigma>1') \<approx>
+         (\<eta>2(\<zeta> \<mapsto> VScalar (SRV (replay_rv \<pi> X2))), \<Sigma>2') \<and>
+         wf_state (\<eta>1(\<zeta> \<mapsto> VScalar (SRV (proj_inst s1)))) \<Sigma>1' \<and>
+         wf_state (\<eta>2(\<zeta> \<mapsto> VScalar (SRV (replay_rv \<pi> X2)))) \<Sigma>2' \<and>
+         \<Sigma>1 \<sqsubseteq> \<Sigma>1'"
+proof -
+  let ?s1 = "fresh_inst \<Sigma>1" and ?\<Sigma>1' = "\<Sigma>1(fresh_inst \<Sigma>1 \<mapsto> out_law \<Sigma>1 (SRV X1))"
+  let ?s2 = "fresh_inst \<Sigma>2" and ?\<Sigma>2'' = "\<Sigma>2(fresh_inst \<Sigma>2 \<mapsto> out_law \<Sigma>2 (SRV X2))"
+  from A3_dist_indep_step[OF wf1 wf2 eq h1 h2 nmem refl refl refl refl]
+  have eq12: "(\<eta>1(\<zeta> \<mapsto> VScalar (SRV (proj_inst ?s1))), ?\<Sigma>1') \<approx>
+              (\<eta>2(\<zeta> \<mapsto> VScalar (SRV (proj_inst ?s2))), ?\<Sigma>2'')"
+    and wf1': "wf_state (\<eta>1(\<zeta> \<mapsto> VScalar (SRV (proj_inst ?s1)))) ?\<Sigma>1'"
+    and ext1: "\<Sigma>1 \<sqsubseteq> ?\<Sigma>1'" by blast+
+  from wf2 h2 have rvX2: "is_rv X2" unfolding wf_state_def by fastforce
+  from history_replay_scalar[OF wf2 wf2' ext2' rvX2 fin Tsub roX2 inj disj same_law, of \<zeta>]
+  have eq23: "(\<eta>2(\<zeta> \<mapsto> VScalar (SRV (replay_rv \<pi> X2))), \<Sigma>2') \<approx>
+              (\<eta>2(\<zeta> \<mapsto> VScalar (SRV (proj_inst ?s2))), ?\<Sigma>2'')"
+    and wf2'': "wf_state (\<eta>2(\<zeta> \<mapsto> VScalar (SRV (replay_rv \<pi> X2)))) \<Sigma>2'"
+    by (auto simp: Let_def)
+  from eq12 eq23 have eq13: "(\<eta>1(\<zeta> \<mapsto> VScalar (SRV (proj_inst ?s1))), ?\<Sigma>1') \<approx>
+                             (\<eta>2(\<zeta> \<mapsto> VScalar (SRV (replay_rv \<pi> X2))), \<Sigma>2')"
+    by (simp add: obs_equiv_def)
+  with wf1' wf2'' ext1 show ?thesis by (simp add: Let_def)
+qed
+
+theorem history_replay_dist_indep:
+  assumes wf1: "wf_state \<eta>1 \<Sigma>1" and wf2: "wf_state \<eta>2 \<Sigma>2"
+    and eq: "(\<eta>1, \<Sigma>1) \<approx> (\<eta>2, \<Sigma>2)"
+    and de1: "denote_e \<eta>1 \<Sigma>1 e = Some (VScalar (SRV X1), \<Sigma>1a)"
+    and de2: "denote_e \<eta>2 \<Sigma>2 e = Some (VScalar (SRV X2), \<Sigma>2a)"
+    and wf2': "wf_table \<Sigma>2'" and ext2': "\<Sigma>2a \<sqsubseteq> \<Sigma>2'"
+    and fin: "finite T" and Tsub: "T \<subseteq> dom \<Sigma>2a" and roX2: "reads_only_rv T X2"
+    and inj: "inj_on \<pi> T" and disj: "\<pi> ` T \<subseteq> dom \<Sigma>2' - dom \<Sigma>2a"
+    and same_law: "\<forall>t \<in> T. \<Sigma>2' (\<pi> t) = \<Sigma>2a t"
+    and nmem: "\<zeta> \<notin> dom \<eta>1"
+  shows "let s1 = fresh_inst \<Sigma>1a; \<Sigma>1' = \<Sigma>1a(s1 \<mapsto> out_law \<Sigma>1a (SRV X1));
+             v1 = VScalar (SRV (proj_inst s1)) in
+         denote_e \<eta>1 \<Sigma>1 (EDistIndep e) = Some (v1, \<Sigma>1') \<and>
+         eval_e \<eta>1 \<Sigma>1 (EDistIndep e) v1 \<Sigma>1' \<and>
+         (\<eta>1(\<zeta> \<mapsto> v1), \<Sigma>1') \<approx> (\<eta>2(\<zeta> \<mapsto> VScalar (SRV (replay_rv \<pi> X2))), \<Sigma>2') \<and>
+         wf_state (\<eta>1(\<zeta> \<mapsto> v1)) \<Sigma>1' \<and>
+         wf_state (\<eta>2(\<zeta> \<mapsto> VScalar (SRV (replay_rv \<pi> X2)))) \<Sigma>2' \<and>
+         \<Sigma>1 \<sqsubseteq> \<Sigma>1'"
+proof -
+  from wf1 have fin1: "finite (dom \<eta>1)" unfolding wf_state_def by simp
+  from eq have sh_eq: "sh \<eta>1 = sh \<eta>2" by (simp add: obs_equiv_def obs_def)
+  from ex_fresh_vname[of "{\<zeta>} \<union> dom \<eta>1"] fin1 obtain \<zeta>0 where
+    z0n: "\<zeta>0 \<notin> dom \<eta>1" and z0ne: "\<zeta>0 \<noteq> \<zeta>" by auto
+  from A3_expr_abstraction(2)[OF wf1 wf2 eq de1 de2 z0n]
+  have eq0: "(\<eta>1(\<zeta>0 \<mapsto> VScalar (SRV X1)), \<Sigma>1a) \<approx> (\<eta>2(\<zeta>0 \<mapsto> VScalar (SRV X2)), \<Sigma>2a)"
+    and wfa1: "wf_state (\<eta>1(\<zeta>0 \<mapsto> VScalar (SRV X1))) \<Sigma>1a"
+    and wfa2: "wf_state (\<eta>2(\<zeta>0 \<mapsto> VScalar (SRV X2))) \<Sigma>2a"
+    and ext1a: "\<Sigma>1 \<sqsubseteq> \<Sigma>1a" by blast+
+  from nmem z0ne have zn1: "\<zeta> \<notin> dom (\<eta>1(\<zeta>0 \<mapsto> VScalar (SRV X1)))" by simp
+  have h1: "(\<eta>1(\<zeta>0 \<mapsto> VScalar (SRV X1))) \<zeta>0 = Some (VScalar (SRV X1))" by simp
+  have h2: "(\<eta>2(\<zeta>0 \<mapsto> VScalar (SRV X2))) \<zeta>0 = Some (VScalar (SRV X2))" by simp
+  let ?s1 = "fresh_inst \<Sigma>1a" and ?\<Sigma>1' = "\<Sigma>1a(fresh_inst \<Sigma>1a \<mapsto> out_law \<Sigma>1a (SRV X1))"
+  let ?v1 = "VScalar (SRV (proj_inst ?s1))"
+  from history_replay_dist_indep_step[OF wfa1 wfa2 eq0 h1 h2 wf2' ext2' fin Tsub roX2 inj disj same_law zn1, unfolded Let_def]
+  have eq1: "(\<eta>1(\<zeta>0 \<mapsto> VScalar (SRV X1), \<zeta> \<mapsto> ?v1), ?\<Sigma>1') \<approx>
+             (\<eta>2(\<zeta>0 \<mapsto> VScalar (SRV X2), \<zeta> \<mapsto> VScalar (SRV (replay_rv \<pi> X2))), \<Sigma>2')"
+    and wfb1: "wf_state (\<eta>1(\<zeta>0 \<mapsto> VScalar (SRV X1), \<zeta> \<mapsto> ?v1)) ?\<Sigma>1'"
+    and wfb2: "wf_state (\<eta>2(\<zeta>0 \<mapsto> VScalar (SRV X2), \<zeta> \<mapsto> VScalar (SRV (replay_rv \<pi> X2)))) \<Sigma>2'"
+    and ext1b: "\<Sigma>1a \<sqsubseteq> ?\<Sigma>1'" by blast+
+  from sh_eq_dom[OF sh_eq] z0n have z0n1: "\<eta>1 \<zeta>0 = None" and z0n2: "\<eta>2 \<zeta>0 = None" by (auto simp: domIff)
+  have u1: "((\<eta>1(\<zeta>0 \<mapsto> VScalar (SRV X1), \<zeta> \<mapsto> ?v1))(\<zeta>0 := None)) = \<eta>1(\<zeta> \<mapsto> ?v1)"
+    using z0n1 z0ne by (intro HOL.ext) (auto simp: fun_upd_def)
+  have u2: "((\<eta>2(\<zeta>0 \<mapsto> VScalar (SRV X2), \<zeta> \<mapsto> VScalar (SRV (replay_rv \<pi> X2))))(\<zeta>0 := None)) =
+            \<eta>2(\<zeta> \<mapsto> VScalar (SRV (replay_rv \<pi> X2)))"
+    using z0n2 z0ne by (intro HOL.ext) (auto simp: fun_upd_def)
+  from A2_forgetting[OF wfb1 wfb2 eq1, of \<zeta>0, unfolded u1 u2]
+       table_ext_trans[OF ext1a ext1b] de1 A1_adequacy_e[of \<eta>1 \<Sigma>1 "EDistIndep e" ?v1 ?\<Sigma>1']
+  show ?thesis by (simp add: Let_def)
+qed
+
+section \<open>History Replay for Componentwise Vector Fresh Instances\<close>
+
+fun fresh_scalar_inst :: "law_table \<Rightarrow> scalar_val \<Rightarrow> scalar_val \<times> law_table" where
+  "fresh_scalar_inst \<Sigma> (SReal r) = (SReal r, \<Sigma>)"
+| "fresh_scalar_inst \<Sigma> (SRV X) =
+    (let s = fresh_inst \<Sigma> in (SRV (proj_inst s), \<Sigma>(s \<mapsto> out_law \<Sigma> (SRV X))))"
+
+fun fresh_vec_insts :: "law_table \<Rightarrow> scalar_val list \<Rightarrow> scalar_val list \<times> law_table" where
+  "fresh_vec_insts \<Sigma> [] = ([], \<Sigma>)"
+| "fresh_vec_insts \<Sigma> (c # cs) =
+    (let (c', \<Sigma>1) = fresh_scalar_inst \<Sigma> c;
+         (cs', \<Sigma>2) = fresh_vec_insts \<Sigma>1 cs
+     in (c' # cs', \<Sigma>2))"
+
+lemma fresh_scalar_inst_wf:
+  assumes "wf_table \<Sigma>" "wf_scalar a" "reads_only_scalar (dom \<Sigma>) a"
+    and "fresh_scalar_inst \<Sigma> a = (a', \<Sigma>')"
+  shows "wf_table \<Sigma>' \<and> \<Sigma> \<sqsubseteq> \<Sigma>' \<and> wf_scalar a' \<and> reads_only_scalar (dom \<Sigma>') a'"
+proof (cases a)
+  case (SReal r)
+  with assms(1,4) show ?thesis by auto
+next
+  case (SRV X)
+  with assms(2) have wfX: "wf_scalar (SRV X)" by simp
+  from is_err_law_out_law[OF assms(1) wfX] have err: "is_err_law (out_law \<Sigma> (SRV X))" .
+  from assms(4) SRV E1_new_inst[OF assms(1) err refl refl]
+  show ?thesis by (auto simp: Let_def)
+qed
+
+lemma history_replay_scalar_val_law_gen:
+  assumes wf1: "wf_state \<eta>1 \<Sigma>1" and wf2: "wf_state \<eta>2 \<Sigma>2"
+    and eq: "(\<eta>1, \<Sigma>1) \<approx> (\<eta>2, \<Sigma>2)"
+    and wf1': "wf_table \<Sigma>1'" and ext1': "\<Sigma>1 \<sqsubseteq> \<Sigma>1'"
+    and wfa: "wf_scalar a" and roa: "reads_only_scalar (dom \<Sigma>2) a"
+    and wfb: "wf_scalar b" and rob: "reads_only_scalar (dom \<Sigma>1' - dom \<Sigma>1) b"
+    and shab: "shape_scalar b = shape_scalar a"
+    and same_out: "out_law \<Sigma>1' b = out_law \<Sigma>2 a"
+    and rep: "fresh_scalar_inst \<Sigma>2 a = (a', \<Sigma>2')"
+    and nmem: "\<zeta> \<notin> dom \<eta>1"
+  shows "(\<eta>1(\<zeta> \<mapsto> VScalar b), \<Sigma>1') \<approx> (\<eta>2(\<zeta> \<mapsto> VScalar a'), \<Sigma>2') \<and>
+         wf_state (\<eta>1(\<zeta> \<mapsto> VScalar b)) \<Sigma>1' \<and>
+         wf_state (\<eta>2(\<zeta> \<mapsto> VScalar a')) \<Sigma>2' \<and>
+         \<Sigma>2 \<sqsubseteq> \<Sigma>2'"
+proof (cases a)
+  case (SReal r)
+  with shab rep have b_eq: "b = SReal r" and a'_eq: "a' = SReal r" and s2': "\<Sigma>2' = \<Sigma>2"
+    by (cases b; simp)+
+  from A2_new_instances[OF wf1 wf2 eq nmem wf1' _ ext1', of \<Sigma>2 "VScalar b" "VScalar a'"]
+       wf2 val_rv_law_scalar_eq[OF wf1', of b] val_rv_law_scalar_eq[OF _ , of \<Sigma>2 a'] b_eq a'_eq s2'
+  show ?thesis unfolding wf_state_def by simp
+next
+  case (SRV X)
+  with shab obtain Y where b_eq: "b = SRV Y" by (cases b) simp_all
+  from SRV rep have a'_eq: "a' = SRV (proj_inst (fresh_inst \<Sigma>2))"
+    and s2': "\<Sigma>2' = \<Sigma>2(fresh_inst \<Sigma>2 \<mapsto> out_law \<Sigma>2 (SRV X))" by (simp_all add: Let_def)
+  from SRV wfa roa have rvX: "is_rv X" and roX: "reads_only_rv (dom \<Sigma>2) X" by simp_all
+  from b_eq wfb rob have rvY: "is_rv Y" and roY: "reads_only_rv (dom \<Sigma>1' - dom \<Sigma>1) Y" by simp_all
+  from same_out SRV b_eq have same': "out_law \<Sigma>1' (SRV Y) = out_law \<Sigma>2 (SRV X)" by simp
+  from history_replay_scalar_law_gen[OF wf1 wf2 eq wf1' ext1' rvX roX rvY roY same' nmem]
+       b_eq a'_eq s2'
+  show ?thesis by (simp add: Let_def)
+qed
 
 definition restrict_table :: "law_table \<Rightarrow> nat set \<Rightarrow> law_table" where
   "restrict_table \<Sigma> S s = (if s \<in> S then \<Sigma> s else None)"
@@ -361,7 +493,7 @@ next
   from F2_ext_out_law[OF assms(1-3) rv ro] SRV show ?thesis by simp
 qed
 
-lemma reprep_vec_obs_equiv_gen:
+lemma history_replay_vec_obs_equiv_gen:
   "cs \<noteq> [] \<Longrightarrow>
    wf_state \<eta>1 \<Sigma>1 \<Longrightarrow> wf_state \<eta>2 \<Sigma>2 \<Longrightarrow> (\<eta>1, \<Sigma>1) \<approx> (\<eta>2, \<Sigma>2) \<Longrightarrow>
    wf_table \<Sigma>1' \<Longrightarrow> \<Sigma>1 \<sqsubseteq> \<Sigma>1' \<Longrightarrow>
@@ -372,7 +504,7 @@ lemma reprep_vec_obs_equiv_gen:
                     shape_scalar (cs' ! i) = shape_scalar (cs ! i) \<and>
                     out_law \<Sigma>1' (cs' ! i) = out_law \<Sigma>2 (cs ! i)) \<Longrightarrow>
    (\<forall>i j. i < length cs \<longrightarrow> j < length cs \<longrightarrow> i \<noteq> j \<longrightarrow> Bs ! i \<inter> Bs ! j = {}) \<Longrightarrow>
-   reprep_vec \<Sigma>2 cs = (cs_rep, \<Sigma>2') \<Longrightarrow>
+   fresh_vec_insts \<Sigma>2 cs = (cs_rep, \<Sigma>2') \<Longrightarrow>
    \<zeta> \<notin> dom \<eta>1 \<Longrightarrow>
    (\<eta>1(\<zeta> \<mapsto> VVec cs'), \<Sigma>1') \<approx> (\<eta>2(\<zeta> \<mapsto> VVec cs_rep), \<Sigma>2') \<and>
    wf_state (\<eta>1(\<zeta> \<mapsto> VVec cs')) \<Sigma>1' \<and>
@@ -385,8 +517,8 @@ next
   case (Cons c cst)
   from Cons.prems(7) obtain c' cst' where cs'_eq: "cs' = c' # cst'" by (cases cs') auto
   from Cons.prems(8) obtain B Bt where Bs_eq: "Bs = B # Bt" by (cases Bs) auto
-  obtain c_rep \<Sigma>2a where r1: "reprep_scalar \<Sigma>2 c = (c_rep, \<Sigma>2a)" by (cases "reprep_scalar \<Sigma>2 c") auto
-  obtain cst_rep \<Sigma>2b where r2: "reprep_vec \<Sigma>2a cst = (cst_rep, \<Sigma>2b)" by (cases "reprep_vec \<Sigma>2a cst") auto
+  obtain c_rep \<Sigma>2a where r1: "fresh_scalar_inst \<Sigma>2 c = (c_rep, \<Sigma>2a)" by (cases "fresh_scalar_inst \<Sigma>2 c") auto
+  obtain cst_rep \<Sigma>2b where r2: "fresh_vec_insts \<Sigma>2a cst = (cst_rep, \<Sigma>2b)" by (cases "fresh_vec_insts \<Sigma>2a cst") auto
   from Cons.prems(12) r1 r2 have rep_eq: "cs_rep = c_rep # cst_rep" and s2b: "\<Sigma>2' = \<Sigma>2b" by simp_all
   from Cons.prems(9)[rule_format, of 0]
   have wfc: "wf_scalar c" and roc: "reads_only_scalar (dom \<Sigma>2) c" by simp_all
@@ -405,7 +537,7 @@ next
     from ex_fresh_vname[of "{\<zeta>} \<union> dom \<eta>1"] fin1 obtain \<zeta>0 where
       z0n: "\<zeta>0 \<notin> dom \<eta>1" and z0ne: "\<zeta>0 \<noteq> \<zeta>" by auto
     from F1_enlarge_scalar[OF roc'_B B_sub] have roc': "reads_only_scalar (dom \<Sigma>1' - dom \<Sigma>1) c'" .
-    from history_replay_scalar_law_gen[OF Cons.prems(2,3,4,5,6) wfc roc wfc' roc' shc out_c r1 z0n]
+    from history_replay_scalar_val_law_gen[OF Cons.prems(2,3,4,5,6) wfc roc wfc' roc' shc out_c r1 z0n]
     have eq1: "(\<eta>1(\<zeta>0 \<mapsto> VScalar c'), \<Sigma>1') \<approx> (\<eta>2(\<zeta>0 \<mapsto> VScalar c_rep), \<Sigma>2a)"
       and wfa1: "wf_state (\<eta>1(\<zeta>0 \<mapsto> VScalar c')) \<Sigma>1'"
       and wfa2: "wf_state (\<eta>2(\<zeta>0 \<mapsto> VScalar c_rep)) \<Sigma>2a"
@@ -445,7 +577,7 @@ next
       z1n: "\<zeta>1 \<notin> dom \<eta>1" and z1z: "\<zeta>1 \<noteq> \<zeta>" by auto
     from ex_fresh_vname[of "{\<zeta>, \<zeta>1} \<union> dom \<eta>1"] fin1 obtain \<zeta>2 where
       z2n: "\<zeta>2 \<notin> dom \<eta>1" and z2z: "\<zeta>2 \<noteq> \<zeta>" and z21: "\<zeta>2 \<noteq> \<zeta>1" by auto
-    from history_replay_scalar_law_gen[OF Cons.prems(2,3,4) wf1a ext1a wfc roc wfc' roc'_a shc out_ca r1 z1n]
+    from history_replay_scalar_val_law_gen[OF Cons.prems(2,3,4) wf1a ext1a wfc roc wfc' roc'_a shc out_ca r1 z1n]
     have eq1: "(\<eta>1(\<zeta>1 \<mapsto> VScalar c'), ?\<Sigma>1a) \<approx> (\<eta>2(\<zeta>1 \<mapsto> VScalar c_rep), \<Sigma>2a)"
       and wf1_1: "wf_state (\<eta>1(\<zeta>1 \<mapsto> VScalar c')) ?\<Sigma>1a"
       and wf2_1: "wf_state (\<eta>2(\<zeta>1 \<mapsto> VScalar c_rep)) \<Sigma>2a"
@@ -528,7 +660,7 @@ next
   qed
 qed
 
-lemma reprep_vec_obs_equiv:
+lemma history_replay_vec_obs_equiv:
   assumes ne: "cs \<noteq> []" and wf: "wf_state \<eta> \<Sigma>"
     and wf': "wf_table \<Sigma>'" and ext: "\<Sigma> \<sqsubseteq> \<Sigma>'"
     and len1: "length cs' = length cs" and len2: "length Bs = length cs"
@@ -538,7 +670,7 @@ lemma reprep_vec_obs_equiv:
                                   shape_scalar (cs' ! i) = shape_scalar (cs ! i) \<and>
                                   out_law \<Sigma>' (cs' ! i) = out_law \<Sigma> (cs ! i)"
     and disj: "\<forall>i j. i < length cs \<longrightarrow> j < length cs \<longrightarrow> i \<noteq> j \<longrightarrow> Bs ! i \<inter> Bs ! j = {}"
-    and rep: "reprep_vec \<Sigma> cs = (cs_rep, \<Sigma>'')"
+    and rep: "fresh_vec_insts \<Sigma> cs = (cs_rep, \<Sigma>'')"
   shows "(\<eta>(x \<mapsto> VVec cs'), \<Sigma>') \<approx> (\<eta>(x \<mapsto> VVec cs_rep), \<Sigma>'') \<and>
          wf_state (\<eta>(x \<mapsto> VVec cs')) \<Sigma>' \<and>
          wf_state (\<eta>(x \<mapsto> VVec cs_rep)) \<Sigma>'' \<and>
@@ -551,7 +683,7 @@ proof -
   have nm0: "x \<notin> dom ?\<eta>0" by simp
   have u1: "?\<eta>0(x \<mapsto> VVec cs') = \<eta>(x \<mapsto> VVec cs')" and u2: "?\<eta>0(x \<mapsto> VVec cs_rep) = \<eta>(x \<mapsto> VVec cs_rep)"
     by (intro HOL.ext; auto simp: fun_upd_def)+
-  from reprep_vec_obs_equiv_gen[OF ne wf0 wf0 eq0 wf' ext len1 len2 ok_cs ok_cs' disj rep nm0]
+  from history_replay_vec_obs_equiv_gen[OF ne wf0 wf0 eq0 wf' ext len1 len2 ok_cs ok_cs' disj rep nm0]
   show ?thesis unfolding u1 u2 .
 qed
 
@@ -565,7 +697,7 @@ lemma history_replay_vec:
                                    (\<forall>t \<in> Ts ! i. \<Sigma>' ((\<pi>s ! i) t) = \<Sigma> t)"
     and disj: "\<forall>i j. i < length cs \<longrightarrow> j < length cs \<longrightarrow> i \<noteq> j \<longrightarrow>
                      (\<pi>s ! i) ` (Ts ! i) \<inter> (\<pi>s ! j) ` (Ts ! j) = {}"
-    and rep: "reprep_vec \<Sigma> cs = (cs_rep, \<Sigma>'')"
+    and rep: "fresh_vec_insts \<Sigma> cs = (cs_rep, \<Sigma>'')"
   shows "(\<eta>(x \<mapsto> VVec (map (\<lambda>i. replay_scalar (\<pi>s ! i) (cs ! i)) [0..<length cs])), \<Sigma>') \<approx>
          (\<eta>(x \<mapsto> VVec cs_rep), \<Sigma>'') \<and>
          wf_state (\<eta>(x \<mapsto> VVec (map (\<lambda>i. replay_scalar (\<pi>s ! i) (cs ! i)) [0..<length cs]))) \<Sigma>' \<and>
@@ -612,7 +744,7 @@ proof -
   have disj': "\<forall>i j. i < length cs \<longrightarrow> j < length cs \<longrightarrow> i \<noteq> j \<longrightarrow> ?Bs ! i \<inter> ?Bs ! j = {}"
     using disj lenT by simp
   have l1: "length ?cs' = length cs" and l2: "length ?Bs = length cs" by simp_all
-  from reprep_vec_obs_equiv[OF ne wf wf' ext l1 l2 ok_cs ok_cs' disj' rep]
+  from history_replay_vec_obs_equiv[OF ne wf wf' ext l1 l2 ok_cs ok_cs' disj' rep]
   show ?thesis .
 qed
 
@@ -626,7 +758,7 @@ theorem history_replay_vec_prog_equiv:
                                    (\<forall>t \<in> Ts ! i. \<Sigma>' ((\<pi>s ! i) t) = \<Sigma> t)"
     and disj: "\<forall>i j. i < length cs \<longrightarrow> j < length cs \<longrightarrow> i \<noteq> j \<longrightarrow>
                      (\<pi>s ! i) ` (Ts ! i) \<inter> (\<pi>s ! j) ` (Ts ! j) = {}"
-    and rep: "reprep_vec \<Sigma> cs = (cs_rep, \<Sigma>'')"
+    and rep: "fresh_vec_insts \<Sigma> cs = (cs_rep, \<Sigma>'')"
   shows "denote_p (\<eta>(x \<mapsto> VVec (map (\<lambda>i. replay_scalar (\<pi>s ! i) (cs ! i)) [0..<length cs]))) \<Sigma>' p =
          denote_p (\<eta>(x \<mapsto> VVec cs_rep)) \<Sigma>'' p"
     and "eval_p (\<eta>(x \<mapsto> VVec (map (\<lambda>i. replay_scalar (\<pi>s ! i) (cs ! i)) [0..<length cs]))) \<Sigma>' p \<mu> \<longleftrightarrow>

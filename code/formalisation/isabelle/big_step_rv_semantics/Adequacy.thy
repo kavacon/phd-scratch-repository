@@ -22,6 +22,12 @@ fun denote_e :: "val_env \<Rightarrow> law_table \<Rightarrow> expr \<Rightarrow
 | "denote_e \<eta> \<Sigma> (EVec es) =
     (if es = [] then None
      else map_option (\<lambda>(as, \<Sigma>'). (VVec as, \<Sigma>')) (denote_e_list \<eta> \<Sigma> es))"
+| "denote_e \<eta> \<Sigma> (EDistIndep e) =
+    (case denote_e \<eta> \<Sigma> e of
+       Some (VScalar (SRV X), \<Sigma>1) \<Rightarrow>
+         let s = fresh_inst \<Sigma>1 in
+         Some (VScalar (SRV (proj_inst s)), \<Sigma>1(s \<mapsto> out_law \<Sigma>1 (SRV X)))
+     | _ \<Rightarrow> None)"
 | "denote_e_list \<eta> \<Sigma> [] = Some ([], \<Sigma>)"
 | "denote_e_list \<eta> \<Sigma> (e # es) =
     (case denote_e \<eta> \<Sigma> e of
@@ -32,49 +38,9 @@ fun denote_e :: "val_env \<Rightarrow> law_table \<Rightarrow> expr \<Rightarrow
           | Some (as, \<Sigma>') \<Rightarrow> Some (a # as, \<Sigma>'))
      | Some (VVec _, _) \<Rightarrow> None)"
 
-fun denote_vec_assign ::
-  "val_env \<Rightarrow> law_table \<Rightarrow> expr list \<Rightarrow> (scalar_val list \<times> law_table) option" where
-  "denote_vec_assign \<eta> \<Sigma> [] = Some ([], \<Sigma>)"
-| "denote_vec_assign \<eta> \<Sigma> (e # es) =
-    (case denote_e \<eta> \<Sigma> e of
-       None \<Rightarrow> None
-     | Some (VScalar a, \<Sigma>1) \<Rightarrow>
-         (let (a', \<Sigma>2) = commit_assign_scalar e \<Sigma>1 a in
-          (case denote_vec_assign \<eta> \<Sigma>2 es of
-             None \<Rightarrow> None
-           | Some (as, \<Sigma>') \<Rightarrow> Some (a' # as, \<Sigma>')))
-     | Some (VVec _, _) \<Rightarrow> None)"
-
 fun denote_s :: "val_env \<Rightarrow> law_table \<Rightarrow> stmt \<Rightarrow> (val_env \<times> law_table) option" where
-  "denote_s \<eta> \<Sigma> (SAssign x (EVec es)) =
-    (if es = [] then None
-     else map_option (\<lambda>(as, \<Sigma>'). (\<eta>(x \<mapsto> VVec as), \<Sigma>')) (denote_vec_assign \<eta> \<Sigma> es))"
-| "denote_s \<eta> \<Sigma> (SAssign x e) =
-    (case denote_e \<eta> \<Sigma> e of
-       None \<Rightarrow> None
-     | Some (v, \<Sigma>1) \<Rightarrow>
-         if is_var_or_dist e \<or> is_real_val v
-         then Some (\<eta>(x \<mapsto> v), \<Sigma>1)
-         else (case v of
-                 VScalar (SRV X) \<Rightarrow>
-                   let s = fresh_inst \<Sigma>1 in
-                   Some (\<eta>(x \<mapsto> VScalar (SRV (proj_inst s))), \<Sigma>1(s \<mapsto> out_law \<Sigma>1 (SRV X)))
-               | VScalar (SReal _) \<Rightarrow> None
-               | VVec cs \<Rightarrow>
-                   (case e of
-                      EOp bop e1 e2 \<Rightarrow>
-                        (case denote_e \<eta> \<Sigma> e1 of
-                           Some (w, \<Sigma>a) \<Rightarrow>
-                             (case denote_e \<eta> \<Sigma>a e2 of
-                                Some (u, \<Sigma>0) \<Rightarrow>
-                                  (case vec_op_scalars w bop u of
-                                     Some cs0 \<Rightarrow>
-                                       let (cs', \<Sigma>') = reprep_vec \<Sigma>0 cs0 in
-                                       Some (\<eta>(x \<mapsto> VVec cs'), \<Sigma>')
-                                   | None \<Rightarrow> None)
-                              | None \<Rightarrow> None)
-                         | None \<Rightarrow> None)
-                    | _ \<Rightarrow> None)))"
+  "denote_s \<eta> \<Sigma> (SAssign x e) =
+    map_option (\<lambda>(v, \<Sigma>1). (\<eta>(x \<mapsto> v), \<Sigma>1)) (denote_e \<eta> \<Sigma> e)"
 | "denote_s \<eta> \<Sigma> (SUpdate x bop e) =
     (case \<eta> x of
        None \<Rightarrow> None
@@ -130,16 +96,26 @@ next
   from 5(1)[OF ne ds] ne v show ?case
     by (auto intro: eval_e_eval_e_list.E_Vector)
 next
-  case (6 \<eta> \<Sigma>)
+  case (6 \<eta> \<Sigma> e)
+  then obtain X \<Sigma>1 s where
+    de: "denote_e \<eta> \<Sigma> e = Some (VScalar (SRV X), \<Sigma>1)" and
+    s_eq: "s = fresh_inst \<Sigma>1" and
+    v_eq: "v = VScalar (SRV (proj_inst s))" and
+    sig_eq: "\<Sigma>' = \<Sigma>1(s \<mapsto> out_law \<Sigma>1 (SRV X))"
+    by (auto simp: Let_def split: option.split_asm prod.split_asm val.split_asm scalar_val.split_asm)
+  show ?case
+    unfolding v_eq sig_eq by (rule eval_e_eval_e_list.E_Dist_Indep[OF 6(1)[OF de] s_eq])
+next
+  case (7 \<eta> \<Sigma>)
   then show ?case by (auto intro: eval_e_eval_e_list.E_List_Nil)
 next
-  case (7 \<eta> \<Sigma> e es)
+  case (8 \<eta> \<Sigma> e es)
   then obtain a \<Sigma>1 as' where
     d1: "denote_e \<eta> \<Sigma> e = Some (VScalar a, \<Sigma>1)" and
     d2: "denote_e_list \<eta> \<Sigma>1 es = Some (as', \<Sigma>2')" and
     as_eq: "as = a # as'"
     by (auto split: option.splits prod.splits val.splits)
-  from 7(1)[OF d1] 7(2)[OF d1] d2 as_eq show ?case
+  from 8(1)[OF d1] 8(2)[OF d1] d2 as_eq show ?case
     by (auto intro: eval_e_eval_e_list.E_List_Cons)
 qed
 
@@ -151,137 +127,22 @@ lemma A1_adequacy_e_list:
   "eval_e_list \<eta> \<Sigma> es as \<Sigma>' \<longleftrightarrow> denote_e_list \<eta> \<Sigma> es = Some (as, \<Sigma>')"
   using A1_eval_e_mutual(2) A1_denote_e_mutual(2) by blast
 
-lemma A1_adequacy_vec_assign:
-  "eval_vec_assign \<eta> \<Sigma> es as \<Sigma>' \<longleftrightarrow> denote_vec_assign \<eta> \<Sigma> es = Some (as, \<Sigma>')"
-proof
-  show "eval_vec_assign \<eta> \<Sigma> es as \<Sigma>' \<Longrightarrow> denote_vec_assign \<eta> \<Sigma> es = Some (as, \<Sigma>')"
-    by (induction rule: eval_vec_assign.induct) (auto simp: A1_adequacy_e)
-next
-  show "denote_vec_assign \<eta> \<Sigma> es = Some (as, \<Sigma>') \<Longrightarrow> eval_vec_assign \<eta> \<Sigma> es as \<Sigma>'"
-  proof (induction es arbitrary: \<Sigma> as \<Sigma>')
-    case Nil
-    then show ?case by (auto intro: eval_vec_assign.EVA_Nil)
-  next
-    case (Cons e es)
-    from Cons.prems obtain a \<Sigma>1 a' \<Sigma>2 as' where
-      de: "denote_e \<eta> \<Sigma> e = Some (VScalar a, \<Sigma>1)" and
-      com: "commit_assign_scalar e \<Sigma>1 a = (a', \<Sigma>2)" and
-      des: "denote_vec_assign \<eta> \<Sigma>2 es = Some (as', \<Sigma>')" and
-      as_eq: "as = a' # as'"
-      by (auto split: option.splits prod.splits val.splits)
-    from A1_adequacy_e[THEN iffD2, OF de] com Cons.IH[OF des] as_eq
-    show ?case by (auto intro: eval_vec_assign.EVA_Cons)
-  qed
-qed
-
 lemma A1_adequacy_s:
   "eval_s \<eta> \<Sigma> s \<eta>' \<Sigma>' \<longleftrightarrow> denote_s \<eta> \<Sigma> s = Some (\<eta>', \<Sigma>')"
 proof
   assume "eval_s \<eta> \<Sigma> s \<eta>' \<Sigma>'"
   then show "denote_s \<eta> \<Sigma> s = Some (\<eta>', \<Sigma>')"
-  proof (cases rule: eval_s.cases)
-    case (S_Assign_Keep e v x)
-    then show ?thesis
-    proof (cases e)
-      case (EVec es)
-      with S_Assign_Keep have "eval_e \<eta> \<Sigma> (EVec es) v \<Sigma>'" by simp
-      then obtain vs where "v = VVec vs" by (cases rule: eval_e.cases) auto
-      with EVec S_Assign_Keep show ?thesis by simp
-    qed (use S_Assign_Keep in \<open>auto simp: A1_adequacy_e\<close>)
-  next
-    case (S_Assign_Computed_Scalar e X \<Sigma>1 sa x)
-    then show ?thesis
-    proof (cases e)
-      case (EVec es)
-      with S_Assign_Computed_Scalar show ?thesis by simp
-    qed (use S_Assign_Computed_Scalar in \<open>auto simp: A1_adequacy_e Let_def\<close>)
-  next
-    case (S_Assign_Vector es as x)
-    then show ?thesis by (auto simp: A1_adequacy_vec_assign)
-  next
-    case (S_Assign_Computed_Vector e1 w \<Sigma>1 e2 u \<Sigma>0 bop cs cs' x)
-    from S_Assign_Computed_Vector
-    have ev: "eval_e \<eta> \<Sigma> (EOp bop e1 e2) (VVec cs) \<Sigma>0"
-      by (auto intro: E_Op vec_op_scalars_eq_op_val)
-    from S_Assign_Computed_Vector ev show ?thesis
-      by (auto simp: A1_adequacy_e Let_def)
-  next
-    case (S_Update x a e b bop u)
-    then show ?thesis by (auto simp: A1_adequacy_e)
-  next
-    case (S_Expr e v)
-    then show ?thesis by (auto simp: A1_adequacy_e)
-  qed
+    by (cases rule: eval_s.cases) (auto simp: A1_adequacy_e)
 next
   assume d: "denote_s \<eta> \<Sigma> s = Some (\<eta>', \<Sigma>')"
   show "eval_s \<eta> \<Sigma> s \<eta>' \<Sigma>'"
   proof (cases s)
     case (SAssign x e)
-    show ?thesis
-    proof (cases e)
-      case (EVec es)
-      with SAssign d show ?thesis
-        by (auto split: if_splits option.splits prod.splits
-                 simp: A1_adequacy_vec_assign[symmetric]
-                 intro: eval_s.S_Assign_Vector)
-    next
-      case (EReal n)
-      with SAssign d show ?thesis
-        by (auto intro!: eval_s.S_Assign_Keep eval_e_eval_e_list.E_Real)
-    next
-      case (EVar y)
-      with SAssign d show ?thesis
-        by (auto split: option.splits prod.splits
-                 intro!: eval_s.S_Assign_Keep eval_e_eval_e_list.E_Var)
-    next
-      case (EDist \<nu>)
-      with SAssign d show ?thesis
-        by (auto simp: Let_def split: if_splits option.splits prod.splits
-                 intro!: eval_s.S_Assign_Keep eval_e_eval_e_list.E_Dist)
-    next
-      case (EOp bop e1 e2)
-      from SAssign EOp d obtain v \<Sigma>1 where
-        de: "denote_e \<eta> \<Sigma> (EOp bop e1 e2) = Some (v, \<Sigma>1)"
-        by (auto split: option.splits)
-      show ?thesis
-      proof (cases "is_real_val v")
-        case True
-        with SAssign EOp d de have "\<eta>' = \<eta>(x \<mapsto> v)" "\<Sigma>' = \<Sigma>1" by auto
-        with A1_adequacy_e[THEN iffD2, OF de] True SAssign EOp show ?thesis
-          by (auto intro: eval_s.S_Assign_Keep)
-      next
-        case False
-        show ?thesis
-        proof (cases v)
-          case (VScalar a)
-          with False obtain X where a_eq: "a = SRV X" by (cases a) auto
-          from False SAssign EOp d de VScalar a_eq
-          have eta': "\<eta>' = \<eta>(x \<mapsto> VScalar (SRV (proj_inst (fresh_inst \<Sigma>1))))"
-            and sig': "\<Sigma>' = \<Sigma>1(fresh_inst \<Sigma>1 \<mapsto> out_law \<Sigma>1 (SRV X))"
-            by (simp_all add: Let_def)
-          from A1_adequacy_e[THEN iffD2, OF de] VScalar a_eq
-          have ev: "eval_e \<eta> \<Sigma> (EOp bop e1 e2) (VScalar (SRV X)) \<Sigma>1" by simp
-          have "eval_s \<eta> \<Sigma> (SAssign x (EOp bop e1 e2))
-                  (\<eta>(x \<mapsto> VScalar (SRV (proj_inst (fresh_inst \<Sigma>1)))))
-                  (\<Sigma>1(fresh_inst \<Sigma>1 \<mapsto> out_law \<Sigma>1 (SRV X)))"
-            by (rule eval_s.S_Assign_Computed_Scalar[OF _ _ ev refl]) simp_all
-          with eta' sig' SAssign EOp show ?thesis by simp
-        next
-          case (VVec cs)
-          with SAssign EOp d de obtain w \<Sigma>a u \<Sigma>0 cs0 cs' where
-            d1: "denote_e \<eta> \<Sigma> e1 = Some (w, \<Sigma>a)" and
-            d2: "denote_e \<eta> \<Sigma>a e2 = Some (u, \<Sigma>0)" and
-            vops: "vec_op_scalars w bop u = Some cs0" and
-            rep: "reprep_vec \<Sigma>0 cs0 = (cs', \<Sigma>')" and
-            eta': "\<eta>' = \<eta>(x \<mapsto> VVec cs')"
-            by (cases "denote_e \<eta> \<Sigma> e1"; cases "denote_e \<eta> (snd (the (denote_e \<eta> \<Sigma> e1))) e2")
-               (auto simp: Let_def split: option.split_asm prod.split_asm)
-          from A1_adequacy_e[THEN iffD2, OF d1]
-               A1_adequacy_e[THEN iffD2, OF d2] vops rep eta' SAssign EOp
-          show ?thesis by (auto intro: eval_s.S_Assign_Computed_Vector)
-        qed
-      qed
-    qed
+    from SAssign d obtain v where
+      de: "denote_e \<eta> \<Sigma> e = Some (v, \<Sigma>')" and eta': "\<eta>' = \<eta>(x \<mapsto> v)"
+      by (cases "denote_e \<eta> \<Sigma> e") auto
+    from A1_adequacy_e[THEN iffD2, OF de] eta' SAssign
+    show ?thesis by (auto intro: eval_s.S_Assign)
   next
     case (SUpdate x bop e)
     from SUpdate d obtain a b u where
@@ -1537,6 +1398,76 @@ lemma abs_ok_I:
   shows "abs_ok f wrap \<eta>1 \<Sigma>1 \<eta>2 \<Sigma>2"
   using assms unfolding abs_ok_def by blast
 
+lemma out_law_eq_of_obs_equiv:
+  assumes wf1: "wf_state \<eta>1 \<Sigma>1" and wf2: "wf_state \<eta>2 \<Sigma>2"
+    and eq: "(\<eta>1, \<Sigma>1) \<approx> (\<eta>2, \<Sigma>2)"
+    and h1: "\<eta>1 \<zeta> = Some (VScalar (SRV X1))"
+    and h2: "\<eta>2 \<zeta> = Some (VScalar (SRV X2))"
+  shows "out_law \<Sigma>1 (SRV X1) = out_law \<Sigma>2 (SRV X2)"
+proof -
+  from eq have Q_eq: "rv_pos \<eta>1 = rv_pos \<eta>2" and law_eq: "obs_law \<eta>1 \<Sigma>1 = obs_law \<eta>2 \<Sigma>2"
+    by (auto simp: obs_equiv_def obs_def dest!: sh_eq_rv_pos)
+  from h1 have q1: "(\<zeta>, 0) \<in> rv_pos \<eta>1" by (simp add: rv_pos_def)
+  have m1: "(\<lambda>y. y (\<zeta>, 0)) \<in> measurable (PiM (rv_pos \<eta>1) (\<lambda>_. real_err_M)) real_err_M"
+    by (rule measurable_component_singleton[OF q1])
+  have e1: "(\<lambda>y. y (\<zeta>, 0)) \<circ> env_rv_tuple \<eta>1 = X1"
+    using h1 q1 by (intro HOL.ext) (simp add: env_rv_tuple_def)
+  have e2: "(\<lambda>y. y (\<zeta>, 0)) \<circ> env_rv_tuple \<eta>2 = X2"
+    using h2 Q_eq q1 by (intro HOL.ext) (simp add: env_rv_tuple_def)
+  have "out_law \<Sigma>1 (SRV X1) = distr (P_table \<Sigma>1) real_err_M ((\<lambda>y. y (\<zeta>, 0)) \<circ> env_rv_tuple \<eta>1)"
+    by (simp add: e1)
+  also have "\<dots> = distr (obs_law \<eta>1 \<Sigma>1) real_err_M (\<lambda>y. y (\<zeta>, 0))"
+    using distr_distr[OF m1 measurable_env_rv_tuple[OF wf1]] by (simp add: obs_law_def)
+  also have "\<dots> = distr (obs_law \<eta>2 \<Sigma>2) real_err_M (\<lambda>y. y (\<zeta>, 0))"
+    by (simp add: law_eq)
+  also have "\<dots> = distr (P_table \<Sigma>2) real_err_M ((\<lambda>y. y (\<zeta>, 0)) \<circ> env_rv_tuple \<eta>2)"
+    using distr_distr[OF m1[unfolded Q_eq] measurable_env_rv_tuple[OF wf2]] Q_eq by (simp add: obs_law_def)
+  also have "\<dots> = out_law \<Sigma>2 (SRV X2)" by (simp add: e2)
+  finally show ?thesis .
+qed
+
+lemma A3_dist_indep_step:
+  assumes wf1: "wf_state \<eta>1 \<Sigma>1" and wf2: "wf_state \<eta>2 \<Sigma>2"
+    and eq: "(\<eta>1, \<Sigma>1) \<approx> (\<eta>2, \<Sigma>2)"
+    and h1: "\<eta>1 z = Some (VScalar (SRV X1))" and h2: "\<eta>2 z = Some (VScalar (SRV X2))"
+    and nmem: "\<zeta> \<notin> dom \<eta>1"
+    and s1_def: "s1 = fresh_inst \<Sigma>1" and sig1': "\<Sigma>1' = \<Sigma>1(s1 \<mapsto> out_law \<Sigma>1 (SRV X1))"
+    and s2_def: "s2 = fresh_inst \<Sigma>2" and sig2': "\<Sigma>2' = \<Sigma>2(s2 \<mapsto> out_law \<Sigma>2 (SRV X2))"
+  shows "(\<eta>1(\<zeta> \<mapsto> VScalar (SRV (proj_inst s1))), \<Sigma>1') \<approx>
+         (\<eta>2(\<zeta> \<mapsto> VScalar (SRV (proj_inst s2))), \<Sigma>2') \<and>
+         wf_state (\<eta>1(\<zeta> \<mapsto> VScalar (SRV (proj_inst s1)))) \<Sigma>1' \<and>
+         wf_state (\<eta>2(\<zeta> \<mapsto> VScalar (SRV (proj_inst s2)))) \<Sigma>2' \<and>
+         \<Sigma>1 \<sqsubseteq> \<Sigma>1' \<and> \<Sigma>2 \<sqsubseteq> \<Sigma>2'"
+proof -
+  let ?\<mu> = "out_law \<Sigma>1 (SRV X1)"
+  from out_law_eq_of_obs_equiv[OF wf1 wf2 eq h1 h2]
+  have law_eq: "out_law \<Sigma>2 (SRV X2) = ?\<mu>" by simp
+  have wft1: "wf_table \<Sigma>1" using wf1 unfolding wf_state_def by simp
+  have wf_X1: "wf_scalar (SRV X1)" using wf1 h1 unfolding wf_state_def by fastforce
+  from wf2 have wft2: "wf_table \<Sigma>2" unfolding wf_state_def by simp
+  from is_err_law_out_law[OF wft1 wf_X1] have err: "is_err_law ?\<mu>" .
+  from E1_new_inst[OF wft1 err s1_def sig1']
+  have wf1': "wf_table \<Sigma>1'" and ext1: "\<Sigma>1 \<sqsubseteq> \<Sigma>1'" and rv1: "is_rv (proj_inst s1)" by simp_all
+  from E1_new_inst[OF wft2 err s2_def] sig2' law_eq
+  have wf2': "wf_table \<Sigma>2'" and ext2: "\<Sigma>2 \<sqsubseteq> \<Sigma>2'" and rv2: "is_rv (proj_inst s2)" by simp_all
+  from wft1 wft2 fresh_inst_notin_dom s1_def s2_def
+  have f1: "s1 \<notin> dom \<Sigma>1" and f2: "s2 \<notin> dom \<Sigma>2" unfolding wf_table_def by simp_all
+  have ro1: "reads_only_rv {s1} (proj_inst s1)"
+    by (auto simp: reads_only_rv_def proj_inst_def dest: fun_cong[where x=s1])
+  have ro2: "reads_only_rv {s2} (proj_inst s2)"
+    by (auto simp: reads_only_rv_def proj_inst_def dest: fun_cong[where x=s2])
+  from sig1' f1 have sub1: "reads_only_val (dom \<Sigma>1' - dom \<Sigma>1) (VScalar (SRV (proj_inst s1)))"
+    using ro1 by (auto intro: F1_enlarge_rv)
+  from sig2' f2 have sub2: "reads_only_val (dom \<Sigma>2' - dom \<Sigma>2) (VScalar (SRV (proj_inst s2)))"
+    using ro2 by (auto intro: F1_enlarge_rv)
+  from val_rv_law_proj_inst[OF wft1 f1 err] val_rv_law_proj_inst[OF wft2 f2 err] sig1' sig2' law_eq
+  have vrl: "val_rv_law \<Sigma>1' (VScalar (SRV (proj_inst s1))) = val_rv_law \<Sigma>2' (VScalar (SRV (proj_inst s2)))"
+    by simp
+  have shv: "shape_val (VScalar (SRV (proj_inst s1))) = shape_val (VScalar (SRV (proj_inst s2)))" by simp
+  from A2_new_instances[OF wf1 wf2 eq nmem wf1' wf2' ext1 ext2 shv _ _ sub1 sub2 vrl]
+    rv1 rv2 ext1 ext2 show ?thesis by simp
+qed
+
 lemma A3_expr_abstraction_abs:
   "\<forall>\<eta>1 \<Sigma>1 \<eta>2 \<Sigma>2. wf_state \<eta>1 \<Sigma>1 \<longrightarrow> wf_state \<eta>2 \<Sigma>2 \<longrightarrow> (\<eta>1, \<Sigma>1) \<approx> (\<eta>2, \<Sigma>2) \<longrightarrow>
      abs_ok (\<lambda>\<eta> \<Sigma>. denote_e \<eta> \<Sigma> e) id \<eta>1 \<Sigma>1 \<eta>2 \<Sigma>2"
@@ -2043,6 +1974,85 @@ next
           wf_state (\<eta>1(\<zeta> \<mapsto> id v1)) \<Sigma>1' \<and> wf_state (\<eta>2(\<zeta> \<mapsto> id v2)) \<Sigma>2' \<and> \<Sigma>1 \<sqsubseteq> \<Sigma>1' \<and> \<Sigma>2 \<sqsubseteq> \<Sigma>2'"
       unfolding abs_ok_def by auto
   qed
+next
+  case (EDistIndep e)
+  show ?case
+  proof (intro allI impI, rule abs_ok_I)
+    fix \<eta>1 \<Sigma>1 \<eta>2 \<Sigma>2 assume wf1: "wf_state \<eta>1 \<Sigma>1" and wf2: "wf_state \<eta>2 \<Sigma>2" and eq: "(\<eta>1, \<Sigma>1) \<approx> (\<eta>2, \<Sigma>2)"
+    from wf1 have fin1: "finite (dom \<eta>1)" unfolding wf_state_def by simp
+    from EDistIndep.IH[rule_format, OF wf1 wf2 eq]
+    have ih: "abs_ok (\<lambda>\<eta> \<Sigma>. denote_e \<eta> \<Sigma> e) id \<eta>1 \<Sigma>1 \<eta>2 \<Sigma>2" .
+    from ex_fresh_vname[of "dom \<eta>1"] fin1 obtain \<zeta>0 where z0: "\<zeta>0 \<notin> dom \<eta>1" by blast
+    show "(\<exists>v1 \<Sigma>1'. denote_e \<eta>1 \<Sigma>1 (EDistIndep e) = Some (v1, \<Sigma>1')) \<longleftrightarrow>
+          (\<exists>v2 \<Sigma>2'. denote_e \<eta>2 \<Sigma>2 (EDistIndep e) = Some (v2, \<Sigma>2'))"
+    proof (cases "denote_e \<eta>1 \<Sigma>1 e")
+      case None
+      with ih have "denote_e \<eta>2 \<Sigma>2 e = None" unfolding abs_ok_def by (cases "denote_e \<eta>2 \<Sigma>2 e") auto
+      with None show ?thesis by simp
+    next
+      case (Some p1)
+      then obtain v1 \<Sigma>1a where d1: "denote_e \<eta>1 \<Sigma>1 e = Some (v1, \<Sigma>1a)" by (cases p1) auto
+      with ih obtain v2 \<Sigma>2a where d2: "denote_e \<eta>2 \<Sigma>2 e = Some (v2, \<Sigma>2a)" unfolding abs_ok_def by blast
+      from ih d1 d2 z0 have "(\<eta>1(\<zeta>0 \<mapsto> v1), \<Sigma>1a) \<approx> (\<eta>2(\<zeta>0 \<mapsto> v2), \<Sigma>2a)" unfolding abs_ok_def by auto
+      then have "sh (\<eta>1(\<zeta>0 \<mapsto> v1)) \<zeta>0 = sh (\<eta>2(\<zeta>0 \<mapsto> v2)) \<zeta>0" by (simp add: obs_equiv_def obs_def)
+      then have shv: "shape_val v1 = shape_val v2" by (simp add: sh_def)
+      have "(\<exists>X1. v1 = VScalar (SRV X1)) \<longleftrightarrow> (\<exists>X2. v2 = VScalar (SRV X2))"
+      proof (cases v1; cases v2)
+        fix a1 a2 assume "v1 = VScalar a1" "v2 = VScalar a2"
+        with shv show ?thesis by (cases a1; cases a2) simp_all
+      qed (use shv in simp_all)
+      with d1 d2 show ?thesis
+        by (auto simp: Let_def split: val.splits scalar_val.splits)
+    qed
+  next
+    fix \<eta>1 \<Sigma>1 \<eta>2 \<Sigma>2 v1 \<Sigma>1' v2 \<Sigma>2' \<zeta>
+    assume wf1: "wf_state \<eta>1 \<Sigma>1" and wf2: "wf_state \<eta>2 \<Sigma>2" and eq: "(\<eta>1, \<Sigma>1) \<approx> (\<eta>2, \<Sigma>2)"
+      and d1: "denote_e \<eta>1 \<Sigma>1 (EDistIndep e) = Some (v1, \<Sigma>1')"
+      and d2: "denote_e \<eta>2 \<Sigma>2 (EDistIndep e) = Some (v2, \<Sigma>2')"
+      and nmem: "\<zeta> \<notin> dom \<eta>1"
+    from wf1 have fin1: "finite (dom \<eta>1)" unfolding wf_state_def by simp
+    from eq have sh_eq: "sh \<eta>1 = sh \<eta>2" by (simp add: obs_equiv_def obs_def)
+    from d1 obtain X1 \<Sigma>1a s1 where
+      de1: "denote_e \<eta>1 \<Sigma>1 e = Some (VScalar (SRV X1), \<Sigma>1a)" and
+      s1_eq: "s1 = fresh_inst \<Sigma>1a" and
+      v1_eq: "v1 = VScalar (SRV (proj_inst s1))" and
+      sig1': "\<Sigma>1' = \<Sigma>1a(s1 \<mapsto> out_law \<Sigma>1a (SRV X1))"
+      by (auto simp: Let_def split: option.split_asm prod.split_asm val.split_asm scalar_val.split_asm)
+    from d2 obtain X2 \<Sigma>2a s2 where
+      de2: "denote_e \<eta>2 \<Sigma>2 e = Some (VScalar (SRV X2), \<Sigma>2a)" and
+      s2_eq: "s2 = fresh_inst \<Sigma>2a" and
+      v2_eq: "v2 = VScalar (SRV (proj_inst s2))" and
+      sig2': "\<Sigma>2' = \<Sigma>2a(s2 \<mapsto> out_law \<Sigma>2a (SRV X2))"
+      by (auto simp: Let_def split: option.split_asm prod.split_asm val.split_asm scalar_val.split_asm)
+    from ex_fresh_vname[of "{\<zeta>} \<union> dom \<eta>1"] fin1 obtain \<zeta>0 where
+      z0n: "\<zeta>0 \<notin> dom \<eta>1" and z0ne: "\<zeta>0 \<noteq> \<zeta>" by auto
+    from EDistIndep.IH[rule_format, OF wf1 wf2 eq] de1 de2 z0n
+    have eq1: "(\<eta>1(\<zeta>0 \<mapsto> VScalar (SRV X1)), \<Sigma>1a) \<approx> (\<eta>2(\<zeta>0 \<mapsto> VScalar (SRV X2)), \<Sigma>2a)"
+      and wfa1: "wf_state (\<eta>1(\<zeta>0 \<mapsto> VScalar (SRV X1))) \<Sigma>1a"
+      and wfa2: "wf_state (\<eta>2(\<zeta>0 \<mapsto> VScalar (SRV X2))) \<Sigma>2a"
+      and ext1a: "\<Sigma>1 \<sqsubseteq> \<Sigma>1a" and ext2a: "\<Sigma>2 \<sqsubseteq> \<Sigma>2a" unfolding abs_ok_def by auto
+    from nmem z0ne have zn1: "\<zeta> \<notin> dom (\<eta>1(\<zeta>0 \<mapsto> VScalar (SRV X1)))" by simp
+    have h1: "(\<eta>1(\<zeta>0 \<mapsto> VScalar (SRV X1))) \<zeta>0 = Some (VScalar (SRV X1))" by simp
+    have h2: "(\<eta>2(\<zeta>0 \<mapsto> VScalar (SRV X2))) \<zeta>0 = Some (VScalar (SRV X2))" by simp
+    from A3_dist_indep_step[OF wfa1 wfa2 eq1 h1 h2 zn1 s1_eq sig1' s2_eq sig2']
+    have eq2: "(\<eta>1(\<zeta>0 \<mapsto> VScalar (SRV X1), \<zeta> \<mapsto> VScalar (SRV (proj_inst s1))), \<Sigma>1') \<approx>
+               (\<eta>2(\<zeta>0 \<mapsto> VScalar (SRV X2), \<zeta> \<mapsto> VScalar (SRV (proj_inst s2))), \<Sigma>2')"
+      and wfb1: "wf_state (\<eta>1(\<zeta>0 \<mapsto> VScalar (SRV X1), \<zeta> \<mapsto> VScalar (SRV (proj_inst s1)))) \<Sigma>1'"
+      and wfb2: "wf_state (\<eta>2(\<zeta>0 \<mapsto> VScalar (SRV X2), \<zeta> \<mapsto> VScalar (SRV (proj_inst s2)))) \<Sigma>2'"
+      and ext1b: "\<Sigma>1a \<sqsubseteq> \<Sigma>1'" and ext2b: "\<Sigma>2a \<sqsubseteq> \<Sigma>2'" by blast+
+    from sh_eq_dom[OF sh_eq] z0n have z0n1: "\<eta>1 \<zeta>0 = None" and z0n2: "\<eta>2 \<zeta>0 = None" by (auto simp: domIff)
+    have u1: "((\<eta>1(\<zeta>0 \<mapsto> VScalar (SRV X1), \<zeta> \<mapsto> VScalar (SRV (proj_inst s1))))(\<zeta>0 := None)) =
+              \<eta>1(\<zeta> \<mapsto> VScalar (SRV (proj_inst s1)))"
+      using z0n1 z0ne by (intro HOL.ext) (auto simp: fun_upd_def)
+    have u2: "((\<eta>2(\<zeta>0 \<mapsto> VScalar (SRV X2), \<zeta> \<mapsto> VScalar (SRV (proj_inst s2))))(\<zeta>0 := None)) =
+              \<eta>2(\<zeta> \<mapsto> VScalar (SRV (proj_inst s2)))"
+      using z0n2 z0ne by (intro HOL.ext) (auto simp: fun_upd_def)
+    from A2_forgetting[OF wfb1 wfb2 eq2, of \<zeta>0, unfolded u1 u2]
+         table_ext_trans[OF ext1a ext1b] table_ext_trans[OF ext2a ext2b] v1_eq v2_eq
+    show "(\<eta>1(\<zeta> \<mapsto> id v1), \<Sigma>1') \<approx> (\<eta>2(\<zeta> \<mapsto> id v2), \<Sigma>2') \<and>
+          wf_state (\<eta>1(\<zeta> \<mapsto> id v1)) \<Sigma>1' \<and> wf_state (\<eta>2(\<zeta> \<mapsto> id v2)) \<Sigma>2' \<and>
+          \<Sigma>1 \<sqsubseteq> \<Sigma>1' \<and> \<Sigma>2 \<sqsubseteq> \<Sigma>2'" by simp
+  qed
 qed
 
 lemma A3_expr_abstraction:
@@ -2057,147 +2067,6 @@ lemma A3_expr_abstraction:
   using A3_expr_abstraction_abs[rule_format, OF assms] unfolding abs_ok_def by auto
 
 section \<open>A4: Statement and Program Abstraction\<close>
-
-lemma out_law_eq_of_obs_equiv:
-  assumes wf1: "wf_state \<eta>1 \<Sigma>1" and wf2: "wf_state \<eta>2 \<Sigma>2"
-    and eq: "(\<eta>1, \<Sigma>1) \<approx> (\<eta>2, \<Sigma>2)"
-    and h1: "\<eta>1 \<zeta> = Some (VScalar (SRV X1))"
-    and h2: "\<eta>2 \<zeta> = Some (VScalar (SRV X2))"
-  shows "out_law \<Sigma>1 (SRV X1) = out_law \<Sigma>2 (SRV X2)"
-proof -
-  from eq have Q_eq: "rv_pos \<eta>1 = rv_pos \<eta>2" and law_eq: "obs_law \<eta>1 \<Sigma>1 = obs_law \<eta>2 \<Sigma>2"
-    by (auto simp: obs_equiv_def obs_def dest!: sh_eq_rv_pos)
-  from h1 have q1: "(\<zeta>, 0) \<in> rv_pos \<eta>1" by (simp add: rv_pos_def)
-  have m1: "(\<lambda>y. y (\<zeta>, 0)) \<in> measurable (PiM (rv_pos \<eta>1) (\<lambda>_. real_err_M)) real_err_M"
-    by (rule measurable_component_singleton[OF q1])
-  have e1: "(\<lambda>y. y (\<zeta>, 0)) \<circ> env_rv_tuple \<eta>1 = X1"
-    using h1 q1 by (intro HOL.ext) (simp add: env_rv_tuple_def)
-  have e2: "(\<lambda>y. y (\<zeta>, 0)) \<circ> env_rv_tuple \<eta>2 = X2"
-    using h2 Q_eq q1 by (intro HOL.ext) (simp add: env_rv_tuple_def)
-  have "out_law \<Sigma>1 (SRV X1) = distr (P_table \<Sigma>1) real_err_M ((\<lambda>y. y (\<zeta>, 0)) \<circ> env_rv_tuple \<eta>1)"
-    by (simp add: e1)
-  also have "\<dots> = distr (obs_law \<eta>1 \<Sigma>1) real_err_M (\<lambda>y. y (\<zeta>, 0))"
-    using distr_distr[OF m1 measurable_env_rv_tuple[OF wf1]] by (simp add: obs_law_def)
-  also have "\<dots> = distr (obs_law \<eta>2 \<Sigma>2) real_err_M (\<lambda>y. y (\<zeta>, 0))"
-    by (simp add: law_eq)
-  also have "\<dots> = distr (P_table \<Sigma>2) real_err_M ((\<lambda>y. y (\<zeta>, 0)) \<circ> env_rv_tuple \<eta>2)"
-    using distr_distr[OF m1[unfolded Q_eq] measurable_env_rv_tuple[OF wf2]] Q_eq by (simp add: obs_law_def)
-  also have "\<dots> = out_law \<Sigma>2 (SRV X2)" by (simp add: e2)
-  finally show ?thesis .
-qed
-
-lemma A4_reprep_scalar:
-  assumes wf1: "wf_state \<eta>1 \<Sigma>1" and wf2: "wf_state \<eta>2 \<Sigma>2"
-    and eq: "(\<eta>1, \<Sigma>1) \<approx> (\<eta>2, \<Sigma>2)"
-    and h1: "\<eta>1 \<zeta> = Some (VScalar a1)" and h2: "\<eta>2 \<zeta> = Some (VScalar a2)"
-    and nmem: "\<zeta>' \<notin> dom \<eta>1"
-    and r1: "reprep_scalar \<Sigma>1 a1 = (a1', \<Sigma>1')"
-    and r2: "reprep_scalar \<Sigma>2 a2 = (a2', \<Sigma>2')"
-  shows "(\<eta>1(\<zeta>' \<mapsto> VScalar a1'), \<Sigma>1') \<approx> (\<eta>2(\<zeta>' \<mapsto> VScalar a2'), \<Sigma>2') \<and>
-         wf_state (\<eta>1(\<zeta>' \<mapsto> VScalar a1')) \<Sigma>1' \<and>
-         wf_state (\<eta>2(\<zeta>' \<mapsto> VScalar a2')) \<Sigma>2' \<and>
-         \<Sigma>1 \<sqsubseteq> \<Sigma>1' \<and> \<Sigma>2 \<sqsubseteq> \<Sigma>2'"
-proof -
-  from eq have sh_eq: "sh \<eta>1 = sh \<eta>2" by (simp add: obs_equiv_def obs_def)
-  from fun_cong[OF sh_eq, of \<zeta>] h1 h2 have sha: "shape_scalar a1 = shape_scalar a2" by (simp add: sh_def)
-  show ?thesis
-  proof (cases a1)
-    case (SReal r)
-    from sha SReal have a2_eq: "a2 = SReal r" by (cases a2) simp_all
-    with SReal r1 r2 a2_eq have a1'_eq: "a1' = SReal r" and a2'_eq: "a2' = SReal r"
-      and s1: "\<Sigma>1' = \<Sigma>1" and s2: "\<Sigma>2' = \<Sigma>2" by auto
-    from A2_computing[OF wf1 wf2 eq nmem, of "VScalar (SReal r)" "VScalar (SReal r)" "\<lambda>_ _. None"]
-    show ?thesis using a1'_eq a2'_eq s1 s2 by simp
-  next
-    case (SRV X1)
-    with sha obtain X2 where a2_eq: "a2 = SRV X2" by (cases a2) simp_all
-    let ?s1 = "fresh_inst \<Sigma>1" and ?s2 = "fresh_inst \<Sigma>2"
-    let ?\<mu> = "out_law \<Sigma>1 (SRV X1)"
-    from out_law_eq_of_obs_equiv[OF wf1 wf2 eq] SRV h1 h2 a2_eq
-    have law_eq: "out_law \<Sigma>2 (SRV X2) = ?\<mu>" by simp
-    from r1 SRV have a1'_eq: "a1' = SRV (proj_inst ?s1)" and s1: "\<Sigma>1' = \<Sigma>1(?s1 \<mapsto> ?\<mu>)" by (simp_all add: Let_def)
-    from r2 a2_eq law_eq have a2'_eq: "a2' = SRV (proj_inst ?s2)" and s2: "\<Sigma>2' = \<Sigma>2(?s2 \<mapsto> ?\<mu>)" by (simp_all add: Let_def)
-    have wft1: "wf_table \<Sigma>1" using wf1 unfolding wf_state_def by simp
-    have wf_X1: "wf_scalar (SRV X1)" using wf1 h1 SRV unfolding wf_state_def by fastforce
-    from wf2 have wft2: "wf_table \<Sigma>2" unfolding wf_state_def by simp
-    from is_err_law_out_law[OF wft1 wf_X1] have err: "is_err_law ?\<mu>" .
-    from E1_new_inst[OF wft1 err refl] s1
-    have wf1': "wf_table \<Sigma>1'" and ext1: "\<Sigma>1 \<sqsubseteq> \<Sigma>1'"
-      and rv1: "is_rv (proj_inst ?s1)" by simp_all
-    from E1_new_inst[OF wft2 err refl] s2
-    have wf2': "wf_table \<Sigma>2'" and ext2: "\<Sigma>2 \<sqsubseteq> \<Sigma>2'"
-      and rv2: "is_rv (proj_inst ?s2)" by simp_all
-    from wft1 wft2 fresh_inst_notin_dom have f1: "?s1 \<notin> dom \<Sigma>1" and f2: "?s2 \<notin> dom \<Sigma>2"
-      unfolding wf_table_def by simp_all
-    have ro1: "reads_only_rv {?s1} (proj_inst ?s1)"
-      by (auto simp: reads_only_rv_def proj_inst_def dest: fun_cong[where x="?s1"])
-    have ro2: "reads_only_rv {?s2} (proj_inst ?s2)"
-      by (auto simp: reads_only_rv_def proj_inst_def dest: fun_cong[where x="?s2"])
-    from s1 f1 have sub1: "reads_only_val (dom \<Sigma>1' - dom \<Sigma>1) (VScalar a1')"
-      using F1_enlarge_scalar[OF _ _] ro1 a1'_eq by (auto intro: F1_enlarge_rv)
-    from s2 f2 have sub2: "reads_only_val (dom \<Sigma>2' - dom \<Sigma>2) (VScalar a2')"
-      using ro2 a2'_eq by (auto intro: F1_enlarge_rv)
-    from val_rv_law_proj_inst[OF wft1 f1 err] val_rv_law_proj_inst[OF wft2 f2 err] s1 s2 a1'_eq a2'_eq
-    have vrl: "val_rv_law \<Sigma>1' (VScalar a1') = val_rv_law \<Sigma>2' (VScalar a2')" by simp
-    have shv: "shape_val (VScalar a1') = shape_val (VScalar a2')" using a1'_eq a2'_eq by simp
-    from A2_new_instances[OF wf1 wf2 eq nmem wf1' wf2' ext1 ext2 shv _ _ sub1 sub2 vrl]
-      rv1 rv2 a1'_eq a2'_eq ext1 ext2 show ?thesis by simp
-  qed
-qed
-
-lemma A2_copy_scalar:
-  assumes wf1: "wf_state \<eta>1 \<Sigma>1" and wf2: "wf_state \<eta>2 \<Sigma>2"
-    and eq: "(\<eta>1, \<Sigma>1) \<approx> (\<eta>2, \<Sigma>2)"
-    and h1: "\<eta>1 z = Some (VScalar a1)" and h2: "\<eta>2 z = Some (VScalar a2)"
-    and nmem: "\<zeta>' \<notin> dom \<eta>1"
-  shows "(\<eta>1(\<zeta>' \<mapsto> VScalar a1), \<Sigma>1) \<approx> (\<eta>2(\<zeta>' \<mapsto> VScalar a2), \<Sigma>2) \<and>
-         wf_state (\<eta>1(\<zeta>' \<mapsto> VScalar a1)) \<Sigma>1 \<and> wf_state (\<eta>2(\<zeta>' \<mapsto> VScalar a2)) \<Sigma>2"
-proof -
-  from eq have sh_eq: "sh \<eta>1 = sh \<eta>2" by (simp add: obs_equiv_def obs_def)
-  from fun_cong[OF sh_eq, of z] h1 h2 have shv: "shape_val (VScalar a1) = shape_val (VScalar a2)" by (simp add: sh_def)
-  let ?h = "\<lambda>_ y. y (z, 0)"
-  have h_ok: "\<forall>j \<in> val_rv_pos (VScalar a1). ?h j \<in> measurable (PiM (rv_pos \<eta>1) (\<lambda>_. real_err_M)) real_err_M \<and>
-      (\<forall>\<omega>. at_val (val_at_pos (VScalar a1) j) \<omega> = ?h j (env_rv_tuple \<eta>1 \<omega>)) \<and>
-      (\<forall>\<omega>. at_val (val_at_pos (VScalar a2) j) \<omega> = ?h j (env_rv_tuple \<eta>2 \<omega>))"
-  proof (intro ballI conjI allI)
-    fix j assume hj: "j \<in> val_rv_pos (VScalar a1)"
-    with shv have "j = 0 \<and> \<not> is_sreal a1 \<and> \<not> is_sreal a2" by (cases a1; cases a2) simp_all
-    then have j0: "j = 0" and ns1: "\<not> is_sreal a1" and ns2: "\<not> is_sreal a2" by blast+
-    from h1 ns1 have q1: "(z, 0) \<in> rv_pos \<eta>1" by (cases a1) (auto simp: rv_pos_def)
-    from h2 ns2 have q2: "(z, 0) \<in> rv_pos \<eta>2" by (cases a2) (auto simp: rv_pos_def)
-    show "?h j \<in> measurable (PiM (rv_pos \<eta>1) (\<lambda>_. real_err_M)) real_err_M"
-      by (rule measurable_component_singleton[OF q1])
-    fix \<omega>
-    show "at_val (val_at_pos (VScalar a1) j) \<omega> = ?h j (env_rv_tuple \<eta>1 \<omega>)"
-      using j0 q1 h1 by (simp add: env_rv_tuple_def)
-    show "at_val (val_at_pos (VScalar a2) j) \<omega> = ?h j (env_rv_tuple \<eta>2 \<omega>)"
-      using j0 q2 h2 by (simp add: env_rv_tuple_def)
-  qed
-  from A2_computing[OF wf1 wf2 eq nmem shv _ h_ok] show ?thesis by simp
-qed
-
-lemma A4_commit_assign_scalar:
-  assumes wf1: "wf_state \<eta>1 \<Sigma>1" and wf2: "wf_state \<eta>2 \<Sigma>2"
-    and eq: "(\<eta>1, \<Sigma>1) \<approx> (\<eta>2, \<Sigma>2)"
-    and h1: "\<eta>1 \<zeta> = Some (VScalar a1)" and h2: "\<eta>2 \<zeta> = Some (VScalar a2)"
-    and nmem: "\<zeta>' \<notin> dom \<eta>1"
-    and c1: "commit_assign_scalar e \<Sigma>1 a1 = (a1', \<Sigma>1')"
-    and c2: "commit_assign_scalar e \<Sigma>2 a2 = (a2', \<Sigma>2')"
-  shows "(\<eta>1(\<zeta>' \<mapsto> VScalar a1'), \<Sigma>1') \<approx> (\<eta>2(\<zeta>' \<mapsto> VScalar a2'), \<Sigma>2') \<and>
-         wf_state (\<eta>1(\<zeta>' \<mapsto> VScalar a1')) \<Sigma>1' \<and>
-         wf_state (\<eta>2(\<zeta>' \<mapsto> VScalar a2')) \<Sigma>2' \<and>
-         \<Sigma>1 \<sqsubseteq> \<Sigma>1' \<and> \<Sigma>2 \<sqsubseteq> \<Sigma>2'"
-proof (cases "is_var_or_dist e")
-  case True
-  with c1 c2 have "a1' = a1" "\<Sigma>1' = \<Sigma>1" "a2' = a2" "\<Sigma>2' = \<Sigma>2"
-    by (simp_all add: commit_assign_scalar_def)
-  with A2_copy_scalar[OF wf1 wf2 eq h1 h2 nmem] show ?thesis by simp
-next
-  case False
-  with c1 c2 have "reprep_scalar \<Sigma>1 a1 = (a1', \<Sigma>1')" "reprep_scalar \<Sigma>2 a2 = (a2', \<Sigma>2')"
-    by (simp_all add: commit_assign_scalar_def)
-  from A4_reprep_scalar[OF wf1 wf2 eq h1 h2 nmem this] show ?thesis .
-qed
 
 lemma A2_singleton_vec:
   assumes wf1: "wf_state \<eta>1 \<Sigma>1" and wf2: "wf_state \<eta>2 \<Sigma>2"
@@ -2287,423 +2156,6 @@ proof -
   from A2_computing[OF wf1 wf2 eq nmem shv _ h_ok] show ?thesis by simp
 qed
 
-lemma A4_reprep_vec:
-  "cs1 \<noteq> [] \<Longrightarrow>
-   wf_state \<eta>1 \<Sigma>1 \<Longrightarrow> wf_state \<eta>2 \<Sigma>2 \<Longrightarrow> (\<eta>1, \<Sigma>1) \<approx> (\<eta>2, \<Sigma>2) \<Longrightarrow>
-   \<eta>1 \<zeta> = Some (VVec cs1) \<Longrightarrow> \<eta>2 \<zeta> = Some (VVec cs2) \<Longrightarrow> \<zeta>' \<notin> dom \<eta>1 \<Longrightarrow>
-   reprep_vec \<Sigma>1 cs1 = (cs1', \<Sigma>1') \<Longrightarrow> reprep_vec \<Sigma>2 cs2 = (cs2', \<Sigma>2') \<Longrightarrow>
-   (\<eta>1(\<zeta>' \<mapsto> VVec cs1'), \<Sigma>1') \<approx> (\<eta>2(\<zeta>' \<mapsto> VVec cs2'), \<Sigma>2') \<and>
-   wf_state (\<eta>1(\<zeta>' \<mapsto> VVec cs1')) \<Sigma>1' \<and> wf_state (\<eta>2(\<zeta>' \<mapsto> VVec cs2')) \<Sigma>2' \<and>
-   \<Sigma>1 \<sqsubseteq> \<Sigma>1' \<and> \<Sigma>2 \<sqsubseteq> \<Sigma>2'"
-proof (induction cs1 arbitrary: \<eta>1 \<Sigma>1 \<eta>2 \<Sigma>2 \<zeta> \<zeta>' cs2 cs1' \<Sigma>1' cs2' \<Sigma>2')
-  case Nil
-  then show ?case by simp
-next
-  case (Cons c1 cs1t)
-  from Cons.prems(4) have sh_eq: "sh \<eta>1 = sh \<eta>2" by (simp add: obs_equiv_def obs_def)
-  from fun_cong[OF sh_eq, of \<zeta>] Cons.prems(5,6)
-  obtain c2 cs2t where cs2_eq: "cs2 = c2 # cs2t"
-    and shc: "shape_scalar c1 = shape_scalar c2"
-    and len_t: "length cs1t = length cs2t"
-    and sht: "shape_val (VVec cs1t) = shape_val (VVec cs2t)"
-    by (cases cs2) (auto simp: sh_def dest: map_eq_imp_length_eq)
-  from Cons.prems(2) have fin1: "finite (dom \<eta>1)" unfolding wf_state_def by simp
-  from Cons.prems(8,9) cs2_eq obtain c1' \<Sigma>1a c2' \<Sigma>2a cs1t' cs2t' where
-    rs1: "reprep_scalar \<Sigma>1 c1 = (c1', \<Sigma>1a)" and rv1: "reprep_vec \<Sigma>1a cs1t = (cs1t', \<Sigma>1')" and cs1'_eq: "cs1' = c1' # cs1t'" and
-    rs2: "reprep_scalar \<Sigma>2 c2 = (c2', \<Sigma>2a)" and rv2: "reprep_vec \<Sigma>2a cs2t = (cs2t', \<Sigma>2')" and cs2'_eq: "cs2' = c2' # cs2t'"
-    by (auto split: prod.split_asm)
-  from ex_fresh_vname[of "{\<zeta>, \<zeta>'} \<union> dom \<eta>1"] fin1 obtain \<zeta>0 where
-    z0n: "\<zeta>0 \<notin> dom \<eta>1" and z0z: "\<zeta>0 \<noteq> \<zeta>" and z0z': "\<zeta>0 \<noteq> \<zeta>'" by auto
-  from ex_fresh_vname[of "{\<zeta>, \<zeta>', \<zeta>0} \<union> dom \<eta>1"] fin1 obtain \<zeta>1 where
-    z1n: "\<zeta>1 \<notin> dom \<eta>1" and z1z: "\<zeta>1 \<noteq> \<zeta>" and z1z': "\<zeta>1 \<noteq> \<zeta>'" and z10: "\<zeta>1 \<noteq> \<zeta>0" by auto
-  let ?hc = "\<lambda>_ y. y (\<zeta>, 0)"
-  have hc_ok: "\<forall>j \<in> val_rv_pos (VScalar c1). ?hc j \<in> measurable (PiM (rv_pos \<eta>1) (\<lambda>_. real_err_M)) real_err_M \<and>
-      (\<forall>\<omega>. at_val (val_at_pos (VScalar c1) j) \<omega> = ?hc j (env_rv_tuple \<eta>1 \<omega>)) \<and>
-      (\<forall>\<omega>. at_val (val_at_pos (VScalar c2) j) \<omega> = ?hc j (env_rv_tuple \<eta>2 \<omega>))"
-  proof (intro ballI conjI allI)
-    fix j assume hj: "j \<in> val_rv_pos (VScalar c1)"
-    with shc have "j = 0 \<and> \<not> is_sreal c1 \<and> \<not> is_sreal c2" by (cases c1; cases c2) simp_all
-    then have j0: "j = 0" and ns1: "\<not> is_sreal c1" and ns2: "\<not> is_sreal c2" by blast+
-    from Cons.prems(5) ns1 have q1: "(\<zeta>, 0) \<in> rv_pos \<eta>1" by (cases c1) (auto simp: rv_pos_def)
-    from Cons.prems(6) cs2_eq ns2 have q2: "(\<zeta>, 0) \<in> rv_pos \<eta>2" by (cases c2) (auto simp: rv_pos_def)
-    show "?hc j \<in> measurable (PiM (rv_pos \<eta>1) (\<lambda>_. real_err_M)) real_err_M"
-      by (rule measurable_component_singleton[OF q1])
-    fix \<omega>
-    show "at_val (val_at_pos (VScalar c1) j) \<omega> = ?hc j (env_rv_tuple \<eta>1 \<omega>)"
-      using j0 q1 Cons.prems(5) by (simp add: env_rv_tuple_def)
-    show "at_val (val_at_pos (VScalar c2) j) \<omega> = ?hc j (env_rv_tuple \<eta>2 \<omega>)"
-      using j0 q2 Cons.prems(6) cs2_eq by (simp add: env_rv_tuple_def)
-  qed
-  from A2_computing[OF Cons.prems(2,3,4) z0n _ _ hc_ok] shc
-  have eq0: "(\<eta>1(\<zeta>0 \<mapsto> VScalar c1), \<Sigma>1) \<approx> (\<eta>2(\<zeta>0 \<mapsto> VScalar c2), \<Sigma>2)"
-    and wf01: "wf_state (\<eta>1(\<zeta>0 \<mapsto> VScalar c1)) \<Sigma>1"
-    and wf02: "wf_state (\<eta>2(\<zeta>0 \<mapsto> VScalar c2)) \<Sigma>2" by auto
-  from z1n z10 have z1n0: "\<zeta>1 \<notin> dom (\<eta>1(\<zeta>0 \<mapsto> VScalar c1))" by simp
-  from A4_reprep_scalar[OF wf01 wf02 eq0 _ _ z1n0 rs1 rs2, of \<zeta>0]
-  have eq10: "(\<eta>1(\<zeta>0 \<mapsto> VScalar c1, \<zeta>1 \<mapsto> VScalar c1'), \<Sigma>1a) \<approx> (\<eta>2(\<zeta>0 \<mapsto> VScalar c2, \<zeta>1 \<mapsto> VScalar c2'), \<Sigma>2a)"
-    and wf10a: "wf_state (\<eta>1(\<zeta>0 \<mapsto> VScalar c1, \<zeta>1 \<mapsto> VScalar c1')) \<Sigma>1a"
-    and wf20a: "wf_state (\<eta>2(\<zeta>0 \<mapsto> VScalar c2, \<zeta>1 \<mapsto> VScalar c2')) \<Sigma>2a"
-    and ext1a: "\<Sigma>1 \<sqsubseteq> \<Sigma>1a" and ext2a: "\<Sigma>2 \<sqsubseteq> \<Sigma>2a" by auto
-  from sh_eq_dom[OF sh_eq] z0n z1n have z0n2: "\<eta>2 \<zeta>0 = None" and z1n2: "\<eta>2 \<zeta>1 = None"
-    by (auto simp: domIff)
-  have z0n1: "\<eta>1 \<zeta>0 = None" and z1n1: "\<eta>1 \<zeta>1 = None" using z0n z1n by (auto simp: domIff)
-  have u10: "((\<eta>1(\<zeta>0 \<mapsto> VScalar c1, \<zeta>1 \<mapsto> VScalar c1'))(\<zeta>0 := None)) = \<eta>1(\<zeta>1 \<mapsto> VScalar c1')"
-    using z0n1 z10 by (intro HOL.ext) (auto simp: fun_upd_def)
-  have u20: "((\<eta>2(\<zeta>0 \<mapsto> VScalar c2, \<zeta>1 \<mapsto> VScalar c2'))(\<zeta>0 := None)) = \<eta>2(\<zeta>1 \<mapsto> VScalar c2')"
-    using z0n2 z10 by (intro HOL.ext) (auto simp: fun_upd_def)
-  from A2_forgetting[OF wf10a wf20a eq10, of \<zeta>0, unfolded u10 u20]
-  have eq1: "(\<eta>1(\<zeta>1 \<mapsto> VScalar c1'), \<Sigma>1a) \<approx> (\<eta>2(\<zeta>1 \<mapsto> VScalar c2'), \<Sigma>2a)"
-    and wf1a: "wf_state (\<eta>1(\<zeta>1 \<mapsto> VScalar c1')) \<Sigma>1a"
-    and wf2a: "wf_state (\<eta>2(\<zeta>1 \<mapsto> VScalar c2')) \<Sigma>2a" by blast+
-  have res: "(\<eta>1(\<zeta>' \<mapsto> VVec cs1'), \<Sigma>1') \<approx> (\<eta>2(\<zeta>' \<mapsto> VVec cs2'), \<Sigma>2') \<and>
-             wf_state (\<eta>1(\<zeta>' \<mapsto> VVec cs1')) \<Sigma>1' \<and> wf_state (\<eta>2(\<zeta>' \<mapsto> VVec cs2')) \<Sigma>2' \<and>
-             \<Sigma>1 \<sqsubseteq> \<Sigma>1' \<and> \<Sigma>2 \<sqsubseteq> \<Sigma>2'"
-  proof (cases "cs1t = []")
-    case True
-    with len_t rv1 rv2 cs1'_eq cs2'_eq
-    have cs1e: "cs1' = [c1']" and cs2e: "cs2' = [c2']" and s1e: "\<Sigma>1' = \<Sigma>1a" and s2e: "\<Sigma>2' = \<Sigma>2a" by simp_all
-    from Cons.prems(7) z1z' have z'_n1: "\<zeta>' \<notin> dom (\<eta>1(\<zeta>1 \<mapsto> VScalar c1'))" by simp
-    from A2_singleton_vec[OF wf1a wf2a eq1 _ _ z'_n1, of \<zeta>1 c1' c2']
-    have eq_s: "(\<eta>1(\<zeta>1 \<mapsto> VScalar c1', \<zeta>' \<mapsto> VVec [c1']), \<Sigma>1a) \<approx> (\<eta>2(\<zeta>1 \<mapsto> VScalar c2', \<zeta>' \<mapsto> VVec [c2']), \<Sigma>2a)"
-      and wf1s: "wf_state (\<eta>1(\<zeta>1 \<mapsto> VScalar c1', \<zeta>' \<mapsto> VVec [c1'])) \<Sigma>1a"
-      and wf2s: "wf_state (\<eta>2(\<zeta>1 \<mapsto> VScalar c2', \<zeta>' \<mapsto> VVec [c2'])) \<Sigma>2a" by auto
-    have u1s: "((\<eta>1(\<zeta>1 \<mapsto> VScalar c1', \<zeta>' \<mapsto> VVec [c1']))(\<zeta>1 := None)) = \<eta>1(\<zeta>' \<mapsto> VVec [c1'])"
-      using z1n1 z1z' by (intro HOL.ext) (auto simp: fun_upd_def)
-    have u2s: "((\<eta>2(\<zeta>1 \<mapsto> VScalar c2', \<zeta>' \<mapsto> VVec [c2']))(\<zeta>1 := None)) = \<eta>2(\<zeta>' \<mapsto> VVec [c2'])"
-      using z1n2 z1z' by (intro HOL.ext) (auto simp: fun_upd_def)
-    from A2_forgetting[OF wf1s wf2s eq_s, of \<zeta>1, unfolded u1s u2s] ext1a ext2a
-    show ?thesis by (simp add: cs1e cs2e s1e s2e)
-  next
-    case False
-    from False len_t have net2: "cs2t \<noteq> []" by auto
-    from ex_fresh_vname[of "{\<zeta>, \<zeta>', \<zeta>1} \<union> dom \<eta>1"] fin1 obtain \<zeta>t where
-      ztn: "\<zeta>t \<notin> dom \<eta>1" and ztz: "\<zeta>t \<noteq> \<zeta>" and ztz': "\<zeta>t \<noteq> \<zeta>'" and zt1: "\<zeta>t \<noteq> \<zeta>1" by auto
-    from ex_fresh_vname[of "{\<zeta>, \<zeta>', \<zeta>1, \<zeta>t} \<union> dom \<eta>1"] fin1 obtain \<zeta>2 where
-      z2n: "\<zeta>2 \<notin> dom \<eta>1" and z2z: "\<zeta>2 \<noteq> \<zeta>" and z2z': "\<zeta>2 \<noteq> \<zeta>'" and z21: "\<zeta>2 \<noteq> \<zeta>1" and z2t: "\<zeta>2 \<noteq> \<zeta>t" by auto
-    let ?ht = "\<lambda>j y. y (\<zeta>, Suc j)"
-    have ht_ok: "\<forall>j \<in> val_rv_pos (VVec cs1t). ?ht j \<in> measurable (PiM (rv_pos (\<eta>1(\<zeta>1 \<mapsto> VScalar c1'))) (\<lambda>_. real_err_M)) real_err_M \<and>
-        (\<forall>\<omega>. at_val (val_at_pos (VVec cs1t) j) \<omega> = ?ht j (env_rv_tuple (\<eta>1(\<zeta>1 \<mapsto> VScalar c1')) \<omega>)) \<and>
-        (\<forall>\<omega>. at_val (val_at_pos (VVec cs2t) j) \<omega> = ?ht j (env_rv_tuple (\<eta>2(\<zeta>1 \<mapsto> VScalar c2')) \<omega>))"
-    proof (intro ballI conjI allI)
-      fix j assume hj: "j \<in> val_rv_pos (VVec cs1t)"
-      from shape_val_eq_val_rv_pos[OF sht] hj have hj2: "j \<in> val_rv_pos (VVec cs2t)" by simp
-      from hj Cons.prems(5) z1z have q1: "(\<zeta>, Suc j) \<in> rv_pos (\<eta>1(\<zeta>1 \<mapsto> VScalar c1'))"
-        by (auto simp: rv_pos_def)
-      from hj2 Cons.prems(6) cs2_eq z1z have q2: "(\<zeta>, Suc j) \<in> rv_pos (\<eta>2(\<zeta>1 \<mapsto> VScalar c2'))"
-        by (auto simp: rv_pos_def)
-      show "?ht j \<in> measurable (PiM (rv_pos (\<eta>1(\<zeta>1 \<mapsto> VScalar c1'))) (\<lambda>_. real_err_M)) real_err_M"
-        by (rule measurable_component_singleton[OF q1])
-      fix \<omega>
-      show "at_val (val_at_pos (VVec cs1t) j) \<omega> = ?ht j (env_rv_tuple (\<eta>1(\<zeta>1 \<mapsto> VScalar c1')) \<omega>)"
-        using q1 z1z Cons.prems(5) by (simp add: env_rv_tuple_def)
-      show "at_val (val_at_pos (VVec cs2t) j) \<omega> = ?ht j (env_rv_tuple (\<eta>2(\<zeta>1 \<mapsto> VScalar c2')) \<omega>)"
-        using q2 z1z Cons.prems(6) cs2_eq by (simp add: env_rv_tuple_def)
-    qed
-    from ztn zt1 have ztn1: "\<zeta>t \<notin> dom (\<eta>1(\<zeta>1 \<mapsto> VScalar c1'))" by simp
-    from A2_computing[OF wf1a wf2a eq1 ztn1 sht _ ht_ok] False
-    have eqt: "(\<eta>1(\<zeta>1 \<mapsto> VScalar c1', \<zeta>t \<mapsto> VVec cs1t), \<Sigma>1a) \<approx> (\<eta>2(\<zeta>1 \<mapsto> VScalar c2', \<zeta>t \<mapsto> VVec cs2t), \<Sigma>2a)"
-      and wf1t: "wf_state (\<eta>1(\<zeta>1 \<mapsto> VScalar c1', \<zeta>t \<mapsto> VVec cs1t)) \<Sigma>1a"
-      and wf2t: "wf_state (\<eta>2(\<zeta>1 \<mapsto> VScalar c2', \<zeta>t \<mapsto> VVec cs2t)) \<Sigma>2a" by blast+
-    from z2n z21 z2t have z2nt: "\<zeta>2 \<notin> dom (\<eta>1(\<zeta>1 \<mapsto> VScalar c1', \<zeta>t \<mapsto> VVec cs1t))" by simp
-    have ht1: "(\<eta>1(\<zeta>1 \<mapsto> VScalar c1', \<zeta>t \<mapsto> VVec cs1t)) \<zeta>t = Some (VVec cs1t)" by simp
-    have ht2: "(\<eta>2(\<zeta>1 \<mapsto> VScalar c2', \<zeta>t \<mapsto> VVec cs2t)) \<zeta>t = Some (VVec cs2t)" by simp
-    from Cons.IH[OF False wf1t wf2t eqt ht1 ht2 z2nt rv1 rv2]
-    have eq2: "(\<eta>1(\<zeta>1 \<mapsto> VScalar c1', \<zeta>t \<mapsto> VVec cs1t, \<zeta>2 \<mapsto> VVec cs1t'), \<Sigma>1') \<approx>
-               (\<eta>2(\<zeta>1 \<mapsto> VScalar c2', \<zeta>t \<mapsto> VVec cs2t, \<zeta>2 \<mapsto> VVec cs2t'), \<Sigma>2')"
-      and wf1b: "wf_state (\<eta>1(\<zeta>1 \<mapsto> VScalar c1', \<zeta>t \<mapsto> VVec cs1t, \<zeta>2 \<mapsto> VVec cs1t')) \<Sigma>1'"
-      and wf2b: "wf_state (\<eta>2(\<zeta>1 \<mapsto> VScalar c2', \<zeta>t \<mapsto> VVec cs2t, \<zeta>2 \<mapsto> VVec cs2t')) \<Sigma>2'"
-      and ext1b: "\<Sigma>1a \<sqsubseteq> \<Sigma>1'" and ext2b: "\<Sigma>2a \<sqsubseteq> \<Sigma>2'" by blast+
-    from Cons.prems(7) z1z' ztz' z2z' have z'n2: "\<zeta>' \<notin> dom (\<eta>1(\<zeta>1 \<mapsto> VScalar c1', \<zeta>t \<mapsto> VVec cs1t, \<zeta>2 \<mapsto> VVec cs1t'))" by simp
-    have h1a': "(\<eta>1(\<zeta>1 \<mapsto> VScalar c1', \<zeta>t \<mapsto> VVec cs1t, \<zeta>2 \<mapsto> VVec cs1t')) \<zeta>1 = Some (VScalar c1')" using zt1 z21 by auto
-    have h2a': "(\<eta>2(\<zeta>1 \<mapsto> VScalar c2', \<zeta>t \<mapsto> VVec cs2t, \<zeta>2 \<mapsto> VVec cs2t')) \<zeta>1 = Some (VScalar c2')" using zt1 z21 by auto
-    have ht1': "(\<eta>1(\<zeta>1 \<mapsto> VScalar c1', \<zeta>t \<mapsto> VVec cs1t, \<zeta>2 \<mapsto> VVec cs1t')) \<zeta>2 = Some (VVec cs1t')" by simp
-    have ht2': "(\<eta>2(\<zeta>1 \<mapsto> VScalar c2', \<zeta>t \<mapsto> VVec cs2t, \<zeta>2 \<mapsto> VVec cs2t')) \<zeta>2 = Some (VVec cs2t')" by simp
-    from A2_cons_vec[OF wf1b wf2b eq2 h1a' h2a' ht1' ht2' z'n2]
-    have eq3: "(\<eta>1(\<zeta>1 \<mapsto> VScalar c1', \<zeta>t \<mapsto> VVec cs1t, \<zeta>2 \<mapsto> VVec cs1t', \<zeta>' \<mapsto> VVec (c1' # cs1t')), \<Sigma>1') \<approx>
-               (\<eta>2(\<zeta>1 \<mapsto> VScalar c2', \<zeta>t \<mapsto> VVec cs2t, \<zeta>2 \<mapsto> VVec cs2t', \<zeta>' \<mapsto> VVec (c2' # cs2t')), \<Sigma>2')"
-      and wf1c: "wf_state (\<eta>1(\<zeta>1 \<mapsto> VScalar c1', \<zeta>t \<mapsto> VVec cs1t, \<zeta>2 \<mapsto> VVec cs1t', \<zeta>' \<mapsto> VVec (c1' # cs1t'))) \<Sigma>1'"
-      and wf2c: "wf_state (\<eta>2(\<zeta>1 \<mapsto> VScalar c2', \<zeta>t \<mapsto> VVec cs2t, \<zeta>2 \<mapsto> VVec cs2t', \<zeta>' \<mapsto> VVec (c2' # cs2t'))) \<Sigma>2'" by blast+
-    from A2_forgetting[OF wf1c wf2c eq3, of \<zeta>2]
-    have eq4: "((\<eta>1(\<zeta>1 \<mapsto> VScalar c1', \<zeta>t \<mapsto> VVec cs1t, \<zeta>2 \<mapsto> VVec cs1t', \<zeta>' \<mapsto> VVec (c1' # cs1t')))(\<zeta>2 := None), \<Sigma>1') \<approx>
-               ((\<eta>2(\<zeta>1 \<mapsto> VScalar c2', \<zeta>t \<mapsto> VVec cs2t, \<zeta>2 \<mapsto> VVec cs2t', \<zeta>' \<mapsto> VVec (c2' # cs2t')))(\<zeta>2 := None), \<Sigma>2')"
-      and wf1d: "wf_state ((\<eta>1(\<zeta>1 \<mapsto> VScalar c1', \<zeta>t \<mapsto> VVec cs1t, \<zeta>2 \<mapsto> VVec cs1t', \<zeta>' \<mapsto> VVec (c1' # cs1t')))(\<zeta>2 := None)) \<Sigma>1'"
-      and wf2d: "wf_state ((\<eta>2(\<zeta>1 \<mapsto> VScalar c2', \<zeta>t \<mapsto> VVec cs2t, \<zeta>2 \<mapsto> VVec cs2t', \<zeta>' \<mapsto> VVec (c2' # cs2t')))(\<zeta>2 := None)) \<Sigma>2'" by blast+
-    from A2_forgetting[OF wf1d wf2d eq4, of \<zeta>t]
-    have eq5: "(((\<eta>1(\<zeta>1 \<mapsto> VScalar c1', \<zeta>t \<mapsto> VVec cs1t, \<zeta>2 \<mapsto> VVec cs1t', \<zeta>' \<mapsto> VVec (c1' # cs1t')))(\<zeta>2 := None))(\<zeta>t := None), \<Sigma>1') \<approx>
-               (((\<eta>2(\<zeta>1 \<mapsto> VScalar c2', \<zeta>t \<mapsto> VVec cs2t, \<zeta>2 \<mapsto> VVec cs2t', \<zeta>' \<mapsto> VVec (c2' # cs2t')))(\<zeta>2 := None))(\<zeta>t := None), \<Sigma>2')"
-      and wf1e: "wf_state (((\<eta>1(\<zeta>1 \<mapsto> VScalar c1', \<zeta>t \<mapsto> VVec cs1t, \<zeta>2 \<mapsto> VVec cs1t', \<zeta>' \<mapsto> VVec (c1' # cs1t')))(\<zeta>2 := None))(\<zeta>t := None)) \<Sigma>1'"
-      and wf2e: "wf_state (((\<eta>2(\<zeta>1 \<mapsto> VScalar c2', \<zeta>t \<mapsto> VVec cs2t, \<zeta>2 \<mapsto> VVec cs2t', \<zeta>' \<mapsto> VVec (c2' # cs2t')))(\<zeta>2 := None))(\<zeta>t := None)) \<Sigma>2'" by blast+
-    from sh_eq_dom[OF sh_eq] ztn z2n have ztn2: "\<eta>2 \<zeta>t = None" and z2n2: "\<eta>2 \<zeta>2 = None" by (auto simp: domIff)
-    have ztn1: "\<eta>1 \<zeta>t = None" and z2n1: "\<eta>1 \<zeta>2 = None" using ztn z2n by (auto simp: domIff)
-    have u1f: "((((\<eta>1(\<zeta>1 \<mapsto> VScalar c1', \<zeta>t \<mapsto> VVec cs1t, \<zeta>2 \<mapsto> VVec cs1t', \<zeta>' \<mapsto> VVec (c1' # cs1t')))(\<zeta>2 := None))(\<zeta>t := None))(\<zeta>1 := None)) =
-               \<eta>1(\<zeta>' \<mapsto> VVec (c1' # cs1t'))"
-      using z1n1 ztn1 z2n1 z1z' ztz' z2z' zt1 z21 z2t by (intro HOL.ext) (auto simp: fun_upd_def)
-    have u2f: "((((\<eta>2(\<zeta>1 \<mapsto> VScalar c2', \<zeta>t \<mapsto> VVec cs2t, \<zeta>2 \<mapsto> VVec cs2t', \<zeta>' \<mapsto> VVec (c2' # cs2t')))(\<zeta>2 := None))(\<zeta>t := None))(\<zeta>1 := None)) =
-               \<eta>2(\<zeta>' \<mapsto> VVec (c2' # cs2t'))"
-      using z1n2 ztn2 z2n2 z1z' ztz' z2z' zt1 z21 z2t by (intro HOL.ext) (auto simp: fun_upd_def)
-    have res: "(\<eta>1(\<zeta>' \<mapsto> VVec (c1' # cs1t')), \<Sigma>1') \<approx> (\<eta>2(\<zeta>' \<mapsto> VVec (c2' # cs2t')), \<Sigma>2') \<and>
-               wf_state (\<eta>1(\<zeta>' \<mapsto> VVec (c1' # cs1t'))) \<Sigma>1' \<and> wf_state (\<eta>2(\<zeta>' \<mapsto> VVec (c2' # cs2t'))) \<Sigma>2' \<and>
-               \<Sigma>1 \<sqsubseteq> \<Sigma>1' \<and> \<Sigma>2 \<sqsubseteq> \<Sigma>2'"
-      using A2_forgetting[OF wf1e wf2e eq5, of \<zeta>1, unfolded u1f u2f]
-            table_ext_trans[OF ext1a ext1b] table_ext_trans[OF ext2a ext2b] by blast
-    from res[folded cs1'_eq cs2'_eq] show ?thesis by blast
-  qed
-  from res show ?case .
-qed
-
-lemma denote_vec_assign_names_agree:
-  assumes "\<forall>e \<in> set es. \<forall>y \<in> expr_names e. \<eta> y = \<eta>' y"
-  shows "denote_vec_assign \<eta> \<Sigma> es = denote_vec_assign \<eta>' \<Sigma> es"
-  using assms
-proof (induction es arbitrary: \<Sigma>)
-  case Nil thus ?case by simp
-next
-  case (Cons e es')
-  have ag: "denote_e \<eta> \<Sigma> e = denote_e \<eta>' \<Sigma> e"
-    using Cons.prems by (intro denote_e_names_agree) auto
-  show ?case
-  proof (cases "denote_e \<eta> \<Sigma> e")
-    case None with ag show ?thesis by simp
-  next
-    case (Some p)
-    then obtain v \<Sigma>1 where d: "denote_e \<eta> \<Sigma> e = Some (v, \<Sigma>1)" by (cases p) auto
-    show ?thesis
-    proof (cases v)
-      case (VVec _) with ag[unfolded d, symmetric] d show ?thesis by simp
-    next
-      case (VScalar a)
-      obtain a' \<Sigma>2 where ca: "commit_assign_scalar e \<Sigma>1 a = (a', \<Sigma>2)" by (cases "commit_assign_scalar e \<Sigma>1 a") auto
-      from Cons.IH Cons.prems ag[unfolded d, symmetric] d VScalar ca show ?thesis by simp
-    qed
-  qed
-qed
-
-lemma A4_eval_vec_assign_abs:
-  "es \<noteq> [] \<Longrightarrow> wf_state \<eta>1 \<Sigma>1 \<Longrightarrow> wf_state \<eta>2 \<Sigma>2 \<Longrightarrow> (\<eta>1, \<Sigma>1) \<approx> (\<eta>2, \<Sigma>2) \<Longrightarrow>
-   abs_ok (\<lambda>\<eta> \<Sigma>. denote_vec_assign \<eta> \<Sigma> es) VVec \<eta>1 \<Sigma>1 \<eta>2 \<Sigma>2"
-proof (induction es arbitrary: \<eta>1 \<Sigma>1 \<eta>2 \<Sigma>2)
-  case Nil thus ?case by simp
-next
-  case (Cons e es')
-  show ?case
-  proof (cases "es' = []")
-    case True
-    show ?thesis
-    proof (rule abs_ok_I)
-      show "(\<exists>as1 \<Sigma>1'. denote_vec_assign \<eta>1 \<Sigma>1 (e # es') = Some (as1, \<Sigma>1')) \<longleftrightarrow>
-            (\<exists>as2 \<Sigma>2'. denote_vec_assign \<eta>2 \<Sigma>2 (e # es') = Some (as2, \<Sigma>2'))"
-      proof (cases "denote_e \<eta>1 \<Sigma>1 e")
-        case None
-        with A3_expr_abstraction(1)[OF Cons.prems(2,3,4), of e]
-        have "denote_e \<eta>2 \<Sigma>2 e = None" by (cases "denote_e \<eta>2 \<Sigma>2 e") auto
-        with None show ?thesis by simp
-      next
-        case (Some p1)
-        then obtain v1 \<Sigma>1a where d1: "denote_e \<eta>1 \<Sigma>1 e = Some (v1, \<Sigma>1a)" by (cases p1) auto
-        from A3_expr_abstraction(1)[OF Cons.prems(2,3,4), of e] d1
-        obtain v2 \<Sigma>2a where d2: "denote_e \<eta>2 \<Sigma>2 e = Some (v2, \<Sigma>2a)" by auto
-        from Cons.prems(2) have fin1: "finite (dom \<eta>1)" unfolding wf_state_def by simp
-        from ex_fresh_vname[of "dom \<eta>1"] fin1 obtain \<zeta>0 where z0: "\<zeta>0 \<notin> dom \<eta>1" by blast
-        from A3_expr_abstraction(2)[OF Cons.prems(2,3,4) d1 d2 z0]
-        have "sh (\<eta>1(\<zeta>0 \<mapsto> v1)) \<zeta>0 = sh (\<eta>2(\<zeta>0 \<mapsto> v2)) \<zeta>0" by (simp add: obs_equiv_def obs_def)
-        then have "(\<exists>a1. v1 = VScalar a1) \<longleftrightarrow> (\<exists>a2. v2 = VScalar a2)"
-          by (cases v1; cases v2) (simp_all add: sh_def)
-        with d1 d2 True show ?thesis by (cases v1; cases v2) (simp_all split: prod.splits)
-      qed
-    next
-      fix as1 \<Sigma>1' as2 \<Sigma>2' \<zeta>
-      assume dl1: "denote_vec_assign \<eta>1 \<Sigma>1 (e # es') = Some (as1, \<Sigma>1')"
-        and dl2: "denote_vec_assign \<eta>2 \<Sigma>2 (e # es') = Some (as2, \<Sigma>2')"
-        and nmem: "\<zeta> \<notin> dom \<eta>1"
-      from Cons.prems(2) have fin1: "finite (dom \<eta>1)" unfolding wf_state_def by simp
-      from dl1 dl2 True obtain a1 \<Sigma>1a a1' a2 \<Sigma>2a a2' where
-        d1: "denote_e \<eta>1 \<Sigma>1 e = Some (VScalar a1, \<Sigma>1a)" and
-        c1: "commit_assign_scalar e \<Sigma>1a a1 = (a1', \<Sigma>1')" and as1: "as1 = [a1']" and
-        d2: "denote_e \<eta>2 \<Sigma>2 e = Some (VScalar a2, \<Sigma>2a)" and
-        c2: "commit_assign_scalar e \<Sigma>2a a2 = (a2', \<Sigma>2')" and as2: "as2 = [a2']"
-        by (cases "denote_e \<eta>1 \<Sigma>1 e"; cases "denote_e \<eta>2 \<Sigma>2 e")
-           (auto split: option.split_asm prod.split_asm val.split_asm)
-      from ex_fresh_vname[of "{\<zeta>} \<union> dom \<eta>1"] fin1 obtain \<zeta>1 where z1n: "\<zeta>1 \<notin> dom \<eta>1" and z1ne: "\<zeta>1 \<noteq> \<zeta>" by auto
-      from ex_fresh_vname[of "{\<zeta>, \<zeta>1} \<union> dom \<eta>1"] fin1 obtain \<zeta>2 where
-        z2n: "\<zeta>2 \<notin> dom \<eta>1" and z2ne: "\<zeta>2 \<noteq> \<zeta>" and z21: "\<zeta>2 \<noteq> \<zeta>1" by auto
-      from A3_expr_abstraction(2)[OF Cons.prems(2,3,4) d1 d2 z1n]
-      have eq1: "(\<eta>1(\<zeta>1 \<mapsto> VScalar a1), \<Sigma>1a) \<approx> (\<eta>2(\<zeta>1 \<mapsto> VScalar a2), \<Sigma>2a)"
-        and wfa1: "wf_state (\<eta>1(\<zeta>1 \<mapsto> VScalar a1)) \<Sigma>1a"
-        and wfa2: "wf_state (\<eta>2(\<zeta>1 \<mapsto> VScalar a2)) \<Sigma>2a"
-        and ext1a: "\<Sigma>1 \<sqsubseteq> \<Sigma>1a" and ext2a: "\<Sigma>2 \<sqsubseteq> \<Sigma>2a" by blast+
-      from z2n z21 have z2n1: "\<zeta>2 \<notin> dom (\<eta>1(\<zeta>1 \<mapsto> VScalar a1))" by simp
-      have ha1: "(\<eta>1(\<zeta>1 \<mapsto> VScalar a1)) \<zeta>1 = Some (VScalar a1)" by simp
-      have ha2: "(\<eta>2(\<zeta>1 \<mapsto> VScalar a2)) \<zeta>1 = Some (VScalar a2)" by simp
-      from A4_commit_assign_scalar[OF wfa1 wfa2 eq1 ha1 ha2 z2n1 c1 c2]
-      have eq2: "(\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1'), \<Sigma>1') \<approx> (\<eta>2(\<zeta>1 \<mapsto> VScalar a2, \<zeta>2 \<mapsto> VScalar a2'), \<Sigma>2')"
-        and wfb1: "wf_state (\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1')) \<Sigma>1'"
-        and wfb2: "wf_state (\<eta>2(\<zeta>1 \<mapsto> VScalar a2, \<zeta>2 \<mapsto> VScalar a2')) \<Sigma>2'"
-        and ext1b: "\<Sigma>1a \<sqsubseteq> \<Sigma>1'" and ext2b: "\<Sigma>2a \<sqsubseteq> \<Sigma>2'" by blast+
-      from nmem z1ne z2ne have zn2: "\<zeta> \<notin> dom (\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1'))" by simp
-      have ha1': "(\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1')) \<zeta>2 = Some (VScalar a1')" by simp
-      have ha2': "(\<eta>2(\<zeta>1 \<mapsto> VScalar a2, \<zeta>2 \<mapsto> VScalar a2')) \<zeta>2 = Some (VScalar a2')" by simp
-      from A2_singleton_vec[OF wfb1 wfb2 eq2 ha1' ha2' zn2]
-      have eq3: "(\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1', \<zeta> \<mapsto> VVec [a1']), \<Sigma>1') \<approx>
-                 (\<eta>2(\<zeta>1 \<mapsto> VScalar a2, \<zeta>2 \<mapsto> VScalar a2', \<zeta> \<mapsto> VVec [a2']), \<Sigma>2')"
-        and wfc1: "wf_state (\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1', \<zeta> \<mapsto> VVec [a1'])) \<Sigma>1'"
-        and wfc2: "wf_state (\<eta>2(\<zeta>1 \<mapsto> VScalar a2, \<zeta>2 \<mapsto> VScalar a2', \<zeta> \<mapsto> VVec [a2'])) \<Sigma>2'" by blast+
-      from A2_forgetting[OF wfc1 wfc2 eq3, of \<zeta>2]
-      have eq4: "((\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1', \<zeta> \<mapsto> VVec [a1']))(\<zeta>2 := None), \<Sigma>1') \<approx>
-                 ((\<eta>2(\<zeta>1 \<mapsto> VScalar a2, \<zeta>2 \<mapsto> VScalar a2', \<zeta> \<mapsto> VVec [a2']))(\<zeta>2 := None), \<Sigma>2')"
-        and wfd1: "wf_state ((\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1', \<zeta> \<mapsto> VVec [a1']))(\<zeta>2 := None)) \<Sigma>1'"
-        and wfd2: "wf_state ((\<eta>2(\<zeta>1 \<mapsto> VScalar a2, \<zeta>2 \<mapsto> VScalar a2', \<zeta> \<mapsto> VVec [a2']))(\<zeta>2 := None)) \<Sigma>2'" by blast+
-      from Cons.prems(4) have sh_eq: "sh \<eta>1 = sh \<eta>2" by (simp add: obs_equiv_def obs_def)
-      from sh_eq_dom[OF sh_eq] z1n z2n have z1n2: "\<eta>2 \<zeta>1 = None" and z2n2: "\<eta>2 \<zeta>2 = None" by (auto simp: domIff)
-      have z1n1: "\<eta>1 \<zeta>1 = None" and z2n1: "\<eta>1 \<zeta>2 = None" using z1n z2n by (auto simp: domIff)
-      have u1: "(((\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1', \<zeta> \<mapsto> VVec [a1']))(\<zeta>2 := None))(\<zeta>1 := None)) = \<eta>1(\<zeta> \<mapsto> VVec [a1'])"
-        using z1n1 z2n1 z1ne z2ne z21 by (intro HOL.ext) (auto simp: fun_upd_def)
-      have u2: "(((\<eta>2(\<zeta>1 \<mapsto> VScalar a2, \<zeta>2 \<mapsto> VScalar a2', \<zeta> \<mapsto> VVec [a2']))(\<zeta>2 := None))(\<zeta>1 := None)) = \<eta>2(\<zeta> \<mapsto> VVec [a2'])"
-        using z1n2 z2n2 z1ne z2ne z21 by (intro HOL.ext) (auto simp: fun_upd_def)
-      from A2_forgetting[OF wfd1 wfd2 eq4, of \<zeta>1, unfolded u1 u2] as1 as2
-           table_ext_trans[OF ext1a ext1b] table_ext_trans[OF ext2a ext2b]
-      show "(\<eta>1(\<zeta> \<mapsto> VVec as1), \<Sigma>1') \<approx> (\<eta>2(\<zeta> \<mapsto> VVec as2), \<Sigma>2') \<and>
-            wf_state (\<eta>1(\<zeta> \<mapsto> VVec as1)) \<Sigma>1' \<and> wf_state (\<eta>2(\<zeta> \<mapsto> VVec as2)) \<Sigma>2' \<and>
-            \<Sigma>1 \<sqsubseteq> \<Sigma>1' \<and> \<Sigma>2 \<sqsubseteq> \<Sigma>2'" by simp
-    qed
-  next
-    case False
-    from Cons.prems(2) have fin1: "finite (dom \<eta>1)" unfolding wf_state_def by simp
-    have fin_nes: "finite (\<Union>x\<in>set es'. expr_names x)" by simp
-    show ?thesis
-    proof (rule abs_ok_I)
-      show "(\<exists>as1 \<Sigma>1'. denote_vec_assign \<eta>1 \<Sigma>1 (e # es') = Some (as1, \<Sigma>1')) \<longleftrightarrow>
-            (\<exists>as2 \<Sigma>2'. denote_vec_assign \<eta>2 \<Sigma>2 (e # es') = Some (as2, \<Sigma>2'))"
-      proof (cases "denote_e \<eta>1 \<Sigma>1 e")
-        case None
-        with A3_expr_abstraction(1)[OF Cons.prems(2,3,4), of e]
-        have "denote_e \<eta>2 \<Sigma>2 e = None" by (cases "denote_e \<eta>2 \<Sigma>2 e") auto
-        with None show ?thesis by simp
-      next
-        case (Some p1)
-        then obtain v1 \<Sigma>1a where d1: "denote_e \<eta>1 \<Sigma>1 e = Some (v1, \<Sigma>1a)" by (cases p1) auto
-        from A3_expr_abstraction(1)[OF Cons.prems(2,3,4), of e] d1
-        obtain v2 \<Sigma>2a where d2: "denote_e \<eta>2 \<Sigma>2 e = Some (v2, \<Sigma>2a)" by auto
-        from ex_fresh_vname[of "dom \<eta>1 \<union> (\<Union>x\<in>set es'. expr_names x)"] fin1 fin_nes
-        obtain \<zeta>1 where z1n: "\<zeta>1 \<notin> dom \<eta>1" and z1es: "\<forall>x\<in>set es'. \<zeta>1 \<notin> expr_names x" by auto
-        from A3_expr_abstraction(2)[OF Cons.prems(2,3,4) d1 d2 z1n]
-        have eq1: "(\<eta>1(\<zeta>1 \<mapsto> v1), \<Sigma>1a) \<approx> (\<eta>2(\<zeta>1 \<mapsto> v2), \<Sigma>2a)"
-          and wfa1: "wf_state (\<eta>1(\<zeta>1 \<mapsto> v1)) \<Sigma>1a" and wfa2: "wf_state (\<eta>2(\<zeta>1 \<mapsto> v2)) \<Sigma>2a" by blast+
-        from eq1 have "sh (\<eta>1(\<zeta>1 \<mapsto> v1)) \<zeta>1 = sh (\<eta>2(\<zeta>1 \<mapsto> v2)) \<zeta>1" by (simp add: obs_equiv_def obs_def)
-        then have shv: "shape_val v1 = shape_val v2" by (simp add: sh_def)
-        show ?thesis
-        proof (cases v1)
-          case (VVec _)
-          with shv d1 d2 show ?thesis by (cases v2) simp_all
-        next
-          case (VScalar a1)
-          with shv obtain a2 where v2_eq: "v2 = VScalar a2" by (cases v2) simp_all
-          obtain a1' \<Sigma>1b where c1: "commit_assign_scalar e \<Sigma>1a a1 = (a1', \<Sigma>1b)"
-            by (cases "commit_assign_scalar e \<Sigma>1a a1") auto
-          obtain a2' \<Sigma>2b where c2: "commit_assign_scalar e \<Sigma>2a a2 = (a2', \<Sigma>2b)"
-            by (cases "commit_assign_scalar e \<Sigma>2a a2") auto
-          from ex_fresh_vname[of "{\<zeta>1} \<union> dom \<eta>1 \<union> (\<Union>x\<in>set es'. expr_names x)"] fin1 fin_nes
-          obtain \<zeta>2 where z2n: "\<zeta>2 \<notin> dom (\<eta>1(\<zeta>1 \<mapsto> VScalar a1))" and z2es: "\<forall>x\<in>set es'. \<zeta>2 \<notin> expr_names x" by auto
-          have h11: "(\<eta>1(\<zeta>1 \<mapsto> v1)) \<zeta>1 = Some (VScalar a1)" using VScalar by simp
-          have h12: "(\<eta>2(\<zeta>1 \<mapsto> v2)) \<zeta>1 = Some (VScalar a2)" using v2_eq by simp
-          from A4_commit_assign_scalar[OF wfa1 wfa2 eq1 h11 h12 z2n[folded VScalar] c1 c2, unfolded VScalar v2_eq]
-          have eq2: "(\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1'), \<Sigma>1b) \<approx> (\<eta>2(\<zeta>1 \<mapsto> VScalar a2, \<zeta>2 \<mapsto> VScalar a2'), \<Sigma>2b)"
-            and wfb1: "wf_state (\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1')) \<Sigma>1b"
-            and wfb2: "wf_state (\<eta>2(\<zeta>1 \<mapsto> VScalar a2, \<zeta>2 \<mapsto> VScalar a2')) \<Sigma>2b" by blast+
-          have ag1: "denote_vec_assign (\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1')) \<Sigma>1b es' = denote_vec_assign \<eta>1 \<Sigma>1b es'"
-            using z1es z2es by (intro denote_vec_assign_names_agree) auto
-          have ag2: "denote_vec_assign (\<eta>2(\<zeta>1 \<mapsto> VScalar a2, \<zeta>2 \<mapsto> VScalar a2')) \<Sigma>2b es' = denote_vec_assign \<eta>2 \<Sigma>2b es'"
-            using z1es z2es by (intro denote_vec_assign_names_agree) auto
-          from Cons.IH[OF False wfb1 wfb2 eq2] ag1 ag2
-          have "(\<exists>as1 \<Sigma>1'. denote_vec_assign \<eta>1 \<Sigma>1b es' = Some (as1, \<Sigma>1')) \<longleftrightarrow>
-                (\<exists>as2 \<Sigma>2'. denote_vec_assign \<eta>2 \<Sigma>2b es' = Some (as2, \<Sigma>2'))"
-            unfolding abs_ok_def by simp
-          with d1 d2 VScalar v2_eq c1 c2 show ?thesis by (auto split: option.split prod.split)
-        qed
-      qed
-    next
-      fix as1 \<Sigma>1' as2 \<Sigma>2' \<zeta>
-      assume dl1: "denote_vec_assign \<eta>1 \<Sigma>1 (e # es') = Some (as1, \<Sigma>1')"
-        and dl2: "denote_vec_assign \<eta>2 \<Sigma>2 (e # es') = Some (as2, \<Sigma>2')"
-        and nmem: "\<zeta> \<notin> dom \<eta>1"
-      from dl1 obtain a1 \<Sigma>1a a1' \<Sigma>1b as1' where
-        d1: "denote_e \<eta>1 \<Sigma>1 e = Some (VScalar a1, \<Sigma>1a)" and
-        c1: "commit_assign_scalar e \<Sigma>1a a1 = (a1', \<Sigma>1b)" and
-        ds1: "denote_vec_assign \<eta>1 \<Sigma>1b es' = Some (as1', \<Sigma>1')" and as1: "as1 = a1' # as1'"
-        by (cases "denote_e \<eta>1 \<Sigma>1 e") (auto simp: Let_def split: option.split_asm prod.split_asm val.split_asm)
-      from dl2 obtain a2 \<Sigma>2a a2' \<Sigma>2b as2' where
-        d2: "denote_e \<eta>2 \<Sigma>2 e = Some (VScalar a2, \<Sigma>2a)" and
-        c2: "commit_assign_scalar e \<Sigma>2a a2 = (a2', \<Sigma>2b)" and
-        ds2: "denote_vec_assign \<eta>2 \<Sigma>2b es' = Some (as2', \<Sigma>2')" and as2: "as2 = a2' # as2'"
-        by (cases "denote_e \<eta>2 \<Sigma>2 e") (auto simp: Let_def split: option.split_asm prod.split_asm val.split_asm)
-      from ex_fresh_vname[of "{\<zeta>} \<union> dom \<eta>1 \<union> (\<Union>x\<in>set es'. expr_names x)"] fin1 fin_nes
-      obtain \<zeta>1 where z1n: "\<zeta>1 \<notin> dom \<eta>1" and z1ne: "\<zeta>1 \<noteq> \<zeta>" and z1es: "\<forall>x\<in>set es'. \<zeta>1 \<notin> expr_names x" by auto
-      from ex_fresh_vname[of "{\<zeta>, \<zeta>1} \<union> dom \<eta>1 \<union> (\<Union>x\<in>set es'. expr_names x)"] fin1 fin_nes
-      obtain \<zeta>2 where z2n: "\<zeta>2 \<notin> dom \<eta>1" and z2ne: "\<zeta>2 \<noteq> \<zeta>" and z21: "\<zeta>2 \<noteq> \<zeta>1"
-        and z2es: "\<forall>x\<in>set es'. \<zeta>2 \<notin> expr_names x" by auto
-      from ex_fresh_vname[of "{\<zeta>, \<zeta>1, \<zeta>2} \<union> dom \<eta>1"] fin1 obtain \<zeta>3 where
-        z3n: "\<zeta>3 \<notin> dom \<eta>1" and z3ne: "\<zeta>3 \<noteq> \<zeta>" and z31: "\<zeta>3 \<noteq> \<zeta>1" and z32: "\<zeta>3 \<noteq> \<zeta>2" by auto
-      from A3_expr_abstraction(2)[OF Cons.prems(2,3,4) d1 d2 z1n]
-      have eq1: "(\<eta>1(\<zeta>1 \<mapsto> VScalar a1), \<Sigma>1a) \<approx> (\<eta>2(\<zeta>1 \<mapsto> VScalar a2), \<Sigma>2a)"
-        and wfa1: "wf_state (\<eta>1(\<zeta>1 \<mapsto> VScalar a1)) \<Sigma>1a" and wfa2: "wf_state (\<eta>2(\<zeta>1 \<mapsto> VScalar a2)) \<Sigma>2a"
-        and ext1a: "\<Sigma>1 \<sqsubseteq> \<Sigma>1a" and ext2a: "\<Sigma>2 \<sqsubseteq> \<Sigma>2a" by blast+
-      from z2n z21 have z2n1: "\<zeta>2 \<notin> dom (\<eta>1(\<zeta>1 \<mapsto> VScalar a1))" by simp
-      from A4_commit_assign_scalar[OF wfa1 wfa2 eq1 _ _ z2n1 c1 c2, of \<zeta>1]
-      have eq2: "(\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1'), \<Sigma>1b) \<approx> (\<eta>2(\<zeta>1 \<mapsto> VScalar a2, \<zeta>2 \<mapsto> VScalar a2'), \<Sigma>2b)"
-        and wfb1: "wf_state (\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1')) \<Sigma>1b"
-        and wfb2: "wf_state (\<eta>2(\<zeta>1 \<mapsto> VScalar a2, \<zeta>2 \<mapsto> VScalar a2')) \<Sigma>2b"
-        and ext1b: "\<Sigma>1a \<sqsubseteq> \<Sigma>1b" and ext2b: "\<Sigma>2a \<sqsubseteq> \<Sigma>2b" by auto
-      have ag1: "denote_vec_assign (\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1')) \<Sigma>1b es' = denote_vec_assign \<eta>1 \<Sigma>1b es'"
-        using z1es z2es by (intro denote_vec_assign_names_agree) auto
-      have ag2: "denote_vec_assign (\<eta>2(\<zeta>1 \<mapsto> VScalar a2, \<zeta>2 \<mapsto> VScalar a2')) \<Sigma>2b es' = denote_vec_assign \<eta>2 \<Sigma>2b es'"
-        using z1es z2es by (intro denote_vec_assign_names_agree) auto
-      from z3n z31 z32 have z3n2: "\<zeta>3 \<notin> dom (\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1'))" by simp
-      from Cons.IH[OF False wfb1 wfb2 eq2] ag1 ag2 ds1 ds2 z3n2
-      have eq3: "(\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1', \<zeta>3 \<mapsto> VVec as1'), \<Sigma>1') \<approx>
-                 (\<eta>2(\<zeta>1 \<mapsto> VScalar a2, \<zeta>2 \<mapsto> VScalar a2', \<zeta>3 \<mapsto> VVec as2'), \<Sigma>2')"
-        and wfc1: "wf_state (\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1', \<zeta>3 \<mapsto> VVec as1')) \<Sigma>1'"
-        and wfc2: "wf_state (\<eta>2(\<zeta>1 \<mapsto> VScalar a2, \<zeta>2 \<mapsto> VScalar a2', \<zeta>3 \<mapsto> VVec as2')) \<Sigma>2'"
-        and ext1c: "\<Sigma>1b \<sqsubseteq> \<Sigma>1'" and ext2c: "\<Sigma>2b \<sqsubseteq> \<Sigma>2'" unfolding abs_ok_def by auto
-      from nmem z1ne z2ne z3ne have zn3: "\<zeta> \<notin> dom (\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1', \<zeta>3 \<mapsto> VVec as1'))" by simp
-      have ha1: "(\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1', \<zeta>3 \<mapsto> VVec as1')) \<zeta>2 = Some (VScalar a1')" using z32 by auto
-      have ha2: "(\<eta>2(\<zeta>1 \<mapsto> VScalar a2, \<zeta>2 \<mapsto> VScalar a2', \<zeta>3 \<mapsto> VVec as2')) \<zeta>2 = Some (VScalar a2')" using z32 by auto
-      have hv1: "(\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1', \<zeta>3 \<mapsto> VVec as1')) \<zeta>3 = Some (VVec as1')" by simp
-      have hv2: "(\<eta>2(\<zeta>1 \<mapsto> VScalar a2, \<zeta>2 \<mapsto> VScalar a2', \<zeta>3 \<mapsto> VVec as2')) \<zeta>3 = Some (VVec as2')" by simp
-      from A2_cons_vec[OF wfc1 wfc2 eq3 ha1 ha2 hv1 hv2 zn3]
-      have eq4: "(\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1', \<zeta>3 \<mapsto> VVec as1', \<zeta> \<mapsto> VVec (a1' # as1')), \<Sigma>1') \<approx>
-                 (\<eta>2(\<zeta>1 \<mapsto> VScalar a2, \<zeta>2 \<mapsto> VScalar a2', \<zeta>3 \<mapsto> VVec as2', \<zeta> \<mapsto> VVec (a2' # as2')), \<Sigma>2')"
-        and wfd1: "wf_state (\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1', \<zeta>3 \<mapsto> VVec as1', \<zeta> \<mapsto> VVec (a1' # as1'))) \<Sigma>1'"
-        and wfd2: "wf_state (\<eta>2(\<zeta>1 \<mapsto> VScalar a2, \<zeta>2 \<mapsto> VScalar a2', \<zeta>3 \<mapsto> VVec as2', \<zeta> \<mapsto> VVec (a2' # as2'))) \<Sigma>2'" by blast+
-      from A2_forgetting[OF wfd1 wfd2 eq4, of \<zeta>3]
-      have eq5: "((\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1', \<zeta>3 \<mapsto> VVec as1', \<zeta> \<mapsto> VVec (a1' # as1')))(\<zeta>3 := None), \<Sigma>1') \<approx>
-                 ((\<eta>2(\<zeta>1 \<mapsto> VScalar a2, \<zeta>2 \<mapsto> VScalar a2', \<zeta>3 \<mapsto> VVec as2', \<zeta> \<mapsto> VVec (a2' # as2')))(\<zeta>3 := None), \<Sigma>2')"
-        and wfe1: "wf_state ((\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1', \<zeta>3 \<mapsto> VVec as1', \<zeta> \<mapsto> VVec (a1' # as1')))(\<zeta>3 := None)) \<Sigma>1'"
-        and wfe2: "wf_state ((\<eta>2(\<zeta>1 \<mapsto> VScalar a2, \<zeta>2 \<mapsto> VScalar a2', \<zeta>3 \<mapsto> VVec as2', \<zeta> \<mapsto> VVec (a2' # as2')))(\<zeta>3 := None)) \<Sigma>2'" by blast+
-      from A2_forgetting[OF wfe1 wfe2 eq5, of \<zeta>2]
-      have eq6: "(((\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1', \<zeta>3 \<mapsto> VVec as1', \<zeta> \<mapsto> VVec (a1' # as1')))(\<zeta>3 := None))(\<zeta>2 := None), \<Sigma>1') \<approx>
-                 (((\<eta>2(\<zeta>1 \<mapsto> VScalar a2, \<zeta>2 \<mapsto> VScalar a2', \<zeta>3 \<mapsto> VVec as2', \<zeta> \<mapsto> VVec (a2' # as2')))(\<zeta>3 := None))(\<zeta>2 := None), \<Sigma>2')"
-        and wff1: "wf_state (((\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1', \<zeta>3 \<mapsto> VVec as1', \<zeta> \<mapsto> VVec (a1' # as1')))(\<zeta>3 := None))(\<zeta>2 := None)) \<Sigma>1'"
-        and wff2: "wf_state (((\<eta>2(\<zeta>1 \<mapsto> VScalar a2, \<zeta>2 \<mapsto> VScalar a2', \<zeta>3 \<mapsto> VVec as2', \<zeta> \<mapsto> VVec (a2' # as2')))(\<zeta>3 := None))(\<zeta>2 := None)) \<Sigma>2'" by blast+
-      from Cons.prems(4) have sh_eq: "sh \<eta>1 = sh \<eta>2" by (simp add: obs_equiv_def obs_def)
-      from sh_eq_dom[OF sh_eq] z1n z2n z3n have z1n2: "\<eta>2 \<zeta>1 = None" and z2n2: "\<eta>2 \<zeta>2 = None" and z3n2: "\<eta>2 \<zeta>3 = None"
-        by (auto simp: domIff)
-      have z1n1: "\<eta>1 \<zeta>1 = None" and z2n1: "\<eta>1 \<zeta>2 = None" and z3n1: "\<eta>1 \<zeta>3 = None"
-        using z1n z2n z3n by (auto simp: domIff)
-      have u1: "((((\<eta>1(\<zeta>1 \<mapsto> VScalar a1, \<zeta>2 \<mapsto> VScalar a1', \<zeta>3 \<mapsto> VVec as1', \<zeta> \<mapsto> VVec (a1' # as1')))(\<zeta>3 := None))(\<zeta>2 := None))(\<zeta>1 := None)) =
-                \<eta>1(\<zeta> \<mapsto> VVec (a1' # as1'))"
-        using z1n1 z2n1 z3n1 z1ne z2ne z3ne z21 z31 z32 by (intro HOL.ext) (auto simp: fun_upd_def)
-      have u2: "((((\<eta>2(\<zeta>1 \<mapsto> VScalar a2, \<zeta>2 \<mapsto> VScalar a2', \<zeta>3 \<mapsto> VVec as2', \<zeta> \<mapsto> VVec (a2' # as2')))(\<zeta>3 := None))(\<zeta>2 := None))(\<zeta>1 := None)) =
-                \<eta>2(\<zeta> \<mapsto> VVec (a2' # as2'))"
-        using z1n2 z2n2 z3n2 z1ne z2ne z3ne z21 z31 z32 by (intro HOL.ext) (auto simp: fun_upd_def)
-      from A2_forgetting[OF wff1 wff2 eq6, of \<zeta>1, unfolded u1 u2] as1 as2
-           table_ext_trans[OF table_ext_trans[OF ext1a ext1b] ext1c]
-           table_ext_trans[OF table_ext_trans[OF ext2a ext2b] ext2c]
-      show "(\<eta>1(\<zeta> \<mapsto> VVec as1), \<Sigma>1') \<approx> (\<eta>2(\<zeta> \<mapsto> VVec as2), \<Sigma>2') \<and>
-            wf_state (\<eta>1(\<zeta> \<mapsto> VVec as1)) \<Sigma>1' \<and> wf_state (\<eta>2(\<zeta> \<mapsto> VVec as2)) \<Sigma>2' \<and>
-            \<Sigma>1 \<sqsubseteq> \<Sigma>1' \<and> \<Sigma>2 \<sqsubseteq> \<Sigma>2'" by simp
-    qed
-  qed
-qed
-
 lemma A4_stmt_abstraction:
   assumes wf1: "wf_state \<eta>1 \<Sigma>1" and wf2: "wf_state \<eta>2 \<Sigma>2" and eq: "(\<eta>1, \<Sigma>1) \<approx> (\<eta>2, \<Sigma>2)"
   shows "(\<exists>\<eta>1' \<Sigma>1'. denote_s \<eta>1 \<Sigma>1 s = Some (\<eta>1', \<Sigma>1')) \<longleftrightarrow>
@@ -2717,75 +2169,8 @@ proof -
   have g1: "(\<exists>\<eta>1' \<Sigma>1'. denote_s \<eta>1 \<Sigma>1 s = Some (\<eta>1', \<Sigma>1')) \<longleftrightarrow> (\<exists>\<eta>2' \<Sigma>2'. denote_s \<eta>2 \<Sigma>2 s = Some (\<eta>2', \<Sigma>2'))"
   proof (cases s)
     case (SAssign x e)
-    show ?thesis
-    proof (cases e)
-      case (EVec es)
-      with SAssign show ?thesis
-      proof (cases "es = []")
-        case True with EVec SAssign show ?thesis by simp
-      next
-        case False
-        from A4_eval_vec_assign_abs[OF False wf1 wf2 eq] False EVec SAssign
-        show ?thesis unfolding abs_ok_def
-          by (cases "denote_vec_assign \<eta>1 \<Sigma>1 es"; cases "denote_vec_assign \<eta>2 \<Sigma>2 es") auto
-      qed
-    next
-      case (EReal n) with SAssign show ?thesis by simp
-    next
-      case (EVar y)
-      from fun_cong[OF sh_eq, of y] have "(\<exists>v1. \<eta>1 y = Some v1) \<longleftrightarrow> (\<exists>v2. \<eta>2 y = Some v2)"
-        by (cases "\<eta>1 y"; cases "\<eta>2 y") (simp_all add: sh_def)
-      with EVar SAssign show ?thesis by (cases "\<eta>1 y"; cases "\<eta>2 y") simp_all
-    next
-      case (EDist \<nu>) with SAssign show ?thesis by (simp add: Let_def split: if_splits)
-    next
-      case (EOp bop e1 e2)
-      from ex_fresh_vname[of "{x} \<union> dom \<eta>1"] fin1 obtain \<zeta> where zn: "\<zeta> \<notin> dom \<eta>1" and zx: "\<zeta> \<noteq> x" by auto
-      show ?thesis
-      proof (cases "denote_e \<eta>1 \<Sigma>1 (EOp bop e1 e2)")
-        case None
-        with A3_expr_abstraction(1)[OF wf1 wf2 eq, of "EOp bop e1 e2"]
-        have "denote_e \<eta>2 \<Sigma>2 (EOp bop e1 e2) = None" by (cases "denote_e \<eta>2 \<Sigma>2 (EOp bop e1 e2)") auto
-        with None EOp SAssign show ?thesis by simp
-      next
-        case (Some p1)
-        then obtain v1 \<Sigma>1a where d1: "denote_e \<eta>1 \<Sigma>1 (EOp bop e1 e2) = Some (v1, \<Sigma>1a)" by (cases p1) auto
-        from A3_expr_abstraction(1)[OF wf1 wf2 eq, of "EOp bop e1 e2"] d1
-        obtain v2 \<Sigma>2a where d2: "denote_e \<eta>2 \<Sigma>2 (EOp bop e1 e2) = Some (v2, \<Sigma>2a)" by auto
-        from A3_expr_abstraction(2)[OF wf1 wf2 eq d1 d2 zn]
-        have eq1: "(\<eta>1(\<zeta> \<mapsto> v1), \<Sigma>1a) \<approx> (\<eta>2(\<zeta> \<mapsto> v2), \<Sigma>2a)" by blast
-        then have "sh (\<eta>1(\<zeta> \<mapsto> v1)) \<zeta> = sh (\<eta>2(\<zeta> \<mapsto> v2)) \<zeta>" by (simp add: obs_equiv_def obs_def)
-        then have shv: "shape_val v1 = shape_val v2" by (simp add: sh_def)
-        from d1 obtain w1 \<Sigma>1w u1 \<Sigma>1u where
-          d11: "denote_e \<eta>1 \<Sigma>1 e1 = Some (w1, \<Sigma>1w)" and d12: "denote_e \<eta>1 \<Sigma>1w e2 = Some (u1, \<Sigma>1u)"
-          and op1: "op_val w1 bop u1 = Some v1" and s1u: "\<Sigma>1u = \<Sigma>1a"
-          by (auto split: option.split_asm prod.split_asm)
-        from d2 obtain w2 \<Sigma>2w u2 \<Sigma>2u where
-          d21: "denote_e \<eta>2 \<Sigma>2 e1 = Some (w2, \<Sigma>2w)" and d22: "denote_e \<eta>2 \<Sigma>2w e2 = Some (u2, \<Sigma>2u)"
-          and op2: "op_val w2 bop u2 = Some v2" and s2u: "\<Sigma>2u = \<Sigma>2a"
-          by (auto split: option.split_asm prod.split_asm)
-        show ?thesis
-        proof (cases v1)
-          case (VScalar a1)
-          with shv obtain a2 where v2e: "v2 = VScalar a2" by (cases v2) simp_all
-          with VScalar shv have sha: "shape_scalar a1 = shape_scalar a2" by simp
-          show ?thesis
-          proof (cases a1)
-            case (SReal r) with sha v2e VScalar SAssign EOp d1 d2 show ?thesis by (cases a2) simp_all
-          next
-            case (SRV X1) with sha v2e VScalar SAssign EOp d1 d2 show ?thesis
-              by (cases a2) (auto simp: Let_def split: prod.splits)
-          qed
-        next
-          case (VVec cs1)
-          with shv obtain cs2 where v2e: "v2 = VVec cs2" by (cases v2) simp_all
-          from op1 VVec op_val_VVec_iff have vo1: "vec_op_scalars w1 bop u1 = Some cs1" by simp
-          from op2 v2e op_val_VVec_iff have vo2: "vec_op_scalars w2 bop u2 = Some cs2" by simp
-          with VVec v2e EOp SAssign d1 d2 d11 d12 d21 d22 vo1 show ?thesis
-            by (auto simp: Let_def split: prod.splits)
-        qed
-      qed
-    qed
+    from A3_expr_abstraction(1)[OF wf1 wf2 eq, of e] SAssign
+    show ?thesis by (auto split: option.splits prod.splits)
   next
     case (SUpdate x bop e)
     show ?thesis
@@ -2833,44 +2218,12 @@ proof -
       fix \<eta>1' \<Sigma>1' \<eta>2' \<Sigma>2'
       assume ds1: "denote_s \<eta>1 \<Sigma>1 s = Some (\<eta>1', \<Sigma>1')"
          and ds2: "denote_s \<eta>2 \<Sigma>2 s = Some (\<eta>2', \<Sigma>2')"
-      from ds1 ds2 SAssign have ds1': "denote_s \<eta>1 \<Sigma>1 (SAssign x e) = Some (\<eta>1', \<Sigma>1')"
-        and ds2': "denote_s \<eta>2 \<Sigma>2 (SAssign x e) = Some (\<eta>2', \<Sigma>2')" by simp_all
+      from ds1 SAssign obtain v1 where d1: "denote_e \<eta>1 \<Sigma>1 e = Some (v1, \<Sigma>1')" and e1': "\<eta>1' = \<eta>1(x \<mapsto> v1)"
+        by (auto split: option.split_asm prod.split_asm)
+      from ds2 SAssign obtain v2 where d2: "denote_e \<eta>2 \<Sigma>2 e = Some (v2, \<Sigma>2')" and e2': "\<eta>2' = \<eta>2(x \<mapsto> v2)"
+        by (auto split: option.split_asm prod.split_asm)
       from sh_eq_dom[OF sh_eq] obtain \<zeta> where zn: "\<zeta> \<notin> dom \<eta>1" and zn2: "\<zeta> \<notin> dom \<eta>2" and zx: "\<zeta> \<noteq> x"
         using ex_fresh_vname[of "{x} \<union> dom \<eta>1"] fin1 by auto
-      show "(\<eta>1', \<Sigma>1') \<approx> (\<eta>2', \<Sigma>2') \<and> wf_state \<eta>1' \<Sigma>1' \<and> wf_state \<eta>2' \<Sigma>2' \<and> \<Sigma>1 \<sqsubseteq> \<Sigma>1' \<and> \<Sigma>2 \<sqsubseteq> \<Sigma>2'"
-    proof (cases e)
-      case (EVec es)
-      with ds1' ds2' obtain as1 as2 where ne: "es \<noteq> []"
-        and dv1: "denote_vec_assign \<eta>1 \<Sigma>1 es = Some (as1, \<Sigma>1')" and e1': "\<eta>1' = \<eta>1(x \<mapsto> VVec as1)"
-        and dv2: "denote_vec_assign \<eta>2 \<Sigma>2 es = Some (as2, \<Sigma>2')" and e2': "\<eta>2' = \<eta>2(x \<mapsto> VVec as2)"
-        by (auto split: if_splits option.split_asm prod.split_asm)
-      from A4_eval_vec_assign_abs[OF ne wf1 wf2 eq] dv1 dv2 zn
-      have eqv: "(\<eta>1(\<zeta> \<mapsto> VVec as1), \<Sigma>1') \<approx> (\<eta>2(\<zeta> \<mapsto> VVec as2), \<Sigma>2')"
-        and wfv1: "wf_state (\<eta>1(\<zeta> \<mapsto> VVec as1)) \<Sigma>1'" and wfv2: "wf_state (\<eta>2(\<zeta> \<mapsto> VVec as2)) \<Sigma>2'"
-        and ex1: "\<Sigma>1 \<sqsubseteq> \<Sigma>1'" and ex2: "\<Sigma>2 \<sqsubseteq> \<Sigma>2'" unfolding abs_ok_def by auto
-      from wf1 have wft1': "wf_table \<Sigma>1'" and wft2': "wf_table \<Sigma>2'"
-        using wfv1 wfv2 unfolding wf_state_def by simp_all
-      from ne dv1 A1_adequacy_vec_assign[of \<eta>1 \<Sigma>1 es as1 \<Sigma>1']
-           E1_eval_vec_assign[OF _ wf1, of es as1 \<Sigma>1'] have ne1: "as1 \<noteq> []" by auto
-      from A2_replace_var[OF wf_state_ext[OF wf1 wft1' ex1] wf_state_ext[OF wf2 wft2' ex2] eqv wfv1 wfv2 zn zn2 zx]
-           ne1 e1' e2' ex1 ex2 show ?thesis by simp
-    next
-      case EReal
-      with ds1' ds2' have e1': "\<eta>1' = \<eta>1(x \<mapsto> VScalar (SReal (Some (case e of EReal n \<Rightarrow> n))))"
-        and e2': "\<eta>2' = \<eta>2(x \<mapsto> VScalar (SReal (Some (case e of EReal n \<Rightarrow> n))))"
-        and s1': "\<Sigma>1' = \<Sigma>1" and s2': "\<Sigma>2' = \<Sigma>2" by auto
-      from A3_expr_abstraction(2)[OF wf1 wf2 eq, of e _ \<Sigma>1 _ \<Sigma>2 \<zeta>] EReal zn
-      have eqv: "(\<eta>1(\<zeta> \<mapsto> VScalar (SReal (Some (case e of EReal n \<Rightarrow> n)))), \<Sigma>1) \<approx>
-                 (\<eta>2(\<zeta> \<mapsto> VScalar (SReal (Some (case e of EReal n \<Rightarrow> n)))), \<Sigma>2)"
-        and wfv1: "wf_state (\<eta>1(\<zeta> \<mapsto> VScalar (SReal (Some (case e of EReal n \<Rightarrow> n))))) \<Sigma>1"
-        and wfv2: "wf_state (\<eta>2(\<zeta> \<mapsto> VScalar (SReal (Some (case e of EReal n \<Rightarrow> n))))) \<Sigma>2" by auto
-      from A2_replace_var[OF wf1 wf2 eqv wfv1 wfv2 zn zn2 zx] e1' e2' s1' s2' show ?thesis by simp
-    next
-      case (EVar y)
-      with ds1' ds2' obtain v1 v2 where
-        d1: "denote_e \<eta>1 \<Sigma>1 e = Some (v1, \<Sigma>1')" and e1': "\<eta>1' = \<eta>1(x \<mapsto> v1)" and
-        d2: "denote_e \<eta>2 \<Sigma>2 e = Some (v2, \<Sigma>2')" and e2': "\<eta>2' = \<eta>2(x \<mapsto> v2)"
-        by (auto split: option.split_asm)
       from A3_expr_abstraction(2)[OF wf1 wf2 eq d1 d2 zn]
       have eqv: "(\<eta>1(\<zeta> \<mapsto> v1), \<Sigma>1') \<approx> (\<eta>2(\<zeta> \<mapsto> v2), \<Sigma>2')"
         and wfv1: "wf_state (\<eta>1(\<zeta> \<mapsto> v1)) \<Sigma>1'" and wfv2: "wf_state (\<eta>2(\<zeta> \<mapsto> v2)) \<Sigma>2'"
@@ -2878,135 +2231,8 @@ proof -
       from wfv1 have nev: "v1 \<noteq> VVec []" by (auto simp: wf_state_def dest!: spec[where x=\<zeta>])
       from wfv1 wfv2 have wft1': "wf_table \<Sigma>1'" and wft2': "wf_table \<Sigma>2'" unfolding wf_state_def by simp_all
       from A2_replace_var[OF wf_state_ext[OF wf1 wft1' ex1] wf_state_ext[OF wf2 wft2' ex2] eqv wfv1 wfv2 zn zn2 zx nev]
-           e1' e2' ex1 ex2 show ?thesis by simp
-    next
-      case (EDist \<nu>)
-      with ds1' ds2' obtain v1 v2 where
-        d1: "denote_e \<eta>1 \<Sigma>1 e = Some (v1, \<Sigma>1')" and e1': "\<eta>1' = \<eta>1(x \<mapsto> v1)" and
-        d2: "denote_e \<eta>2 \<Sigma>2 e = Some (v2, \<Sigma>2')" and e2': "\<eta>2' = \<eta>2(x \<mapsto> v2)"
-        by (auto simp: Let_def split: if_splits option.split_asm)
-      from A3_expr_abstraction(2)[OF wf1 wf2 eq d1 d2 zn]
-      have eqv: "(\<eta>1(\<zeta> \<mapsto> v1), \<Sigma>1') \<approx> (\<eta>2(\<zeta> \<mapsto> v2), \<Sigma>2')"
-        and wfv1: "wf_state (\<eta>1(\<zeta> \<mapsto> v1)) \<Sigma>1'" and wfv2: "wf_state (\<eta>2(\<zeta> \<mapsto> v2)) \<Sigma>2'"
-        and ex1: "\<Sigma>1 \<sqsubseteq> \<Sigma>1'" and ex2: "\<Sigma>2 \<sqsubseteq> \<Sigma>2'" by blast+
-      from wfv1 have nev: "v1 \<noteq> VVec []" by (auto simp: wf_state_def dest!: spec[where x=\<zeta>])
-      from wfv1 wfv2 have wft1': "wf_table \<Sigma>1'" and wft2': "wf_table \<Sigma>2'" unfolding wf_state_def by simp_all
-      from A2_replace_var[OF wf_state_ext[OF wf1 wft1' ex1] wf_state_ext[OF wf2 wft2' ex2] eqv wfv1 wfv2 zn zn2 zx nev]
-           e1' e2' ex1 ex2 show ?thesis by simp
-    next
-      case (EOp bop e1 e2)
-      with ds1' obtain v1 \<Sigma>1a where d1: "denote_e \<eta>1 \<Sigma>1 (EOp bop e1 e2) = Some (v1, \<Sigma>1a)"
-        by (auto split: option.split_asm prod.split_asm)
-      from ds2' EOp obtain v2 \<Sigma>2a where d2: "denote_e \<eta>2 \<Sigma>2 (EOp bop e1 e2) = Some (v2, \<Sigma>2a)"
-        by (auto split: option.split_asm prod.split_asm)
-      from A3_expr_abstraction(2)[OF wf1 wf2 eq d1 d2 zn]
-      have eq1: "(\<eta>1(\<zeta> \<mapsto> v1), \<Sigma>1a) \<approx> (\<eta>2(\<zeta> \<mapsto> v2), \<Sigma>2a)"
-        and wfa1: "wf_state (\<eta>1(\<zeta> \<mapsto> v1)) \<Sigma>1a" and wfa2: "wf_state (\<eta>2(\<zeta> \<mapsto> v2)) \<Sigma>2a"
-        and ex1a: "\<Sigma>1 \<sqsubseteq> \<Sigma>1a" and ex2a: "\<Sigma>2 \<sqsubseteq> \<Sigma>2a" by blast+
-      from eq1 have "sh (\<eta>1(\<zeta> \<mapsto> v1)) \<zeta> = sh (\<eta>2(\<zeta> \<mapsto> v2)) \<zeta>" by (simp add: obs_equiv_def obs_def)
-      then have shv: "shape_val v1 = shape_val v2" by (simp add: sh_def)
-      show ?thesis
-      proof (cases "is_real_val v1")
-        case True
-        with shv have rv2: "is_real_val v2"
-          by (cases v1 rule: is_real_val.cases; cases v2 rule: is_real_val.cases) auto
-        with True ds1' ds2' EOp d1 d2 have e1': "\<eta>1' = \<eta>1(x \<mapsto> v1)" "\<Sigma>1' = \<Sigma>1a"
-          and e2': "\<eta>2' = \<eta>2(x \<mapsto> v2)" "\<Sigma>2' = \<Sigma>2a" by auto
-        from wfa1 wfa2 have wft1a: "wf_table \<Sigma>1a" and wft2a: "wf_table \<Sigma>2a" unfolding wf_state_def by simp_all
-        from wfa1 have nev: "v1 \<noteq> VVec []" by (auto simp: wf_state_def dest!: spec[where x=\<zeta>])
-        from A2_replace_var[OF wf_state_ext[OF wf1 wft1a ex1a] wf_state_ext[OF wf2 wft2a ex2a]
-                               eq1 wfa1 wfa2 zn zn2 zx nev] e1' e2' ex1a ex2a show ?thesis by simp
-      next
-        case False
-        with shv have nrv2: "\<not> is_real_val v2"
-          by (cases v1 rule: is_real_val.cases; cases v2 rule: is_real_val.cases) auto
-        show ?thesis
-        proof (cases v1)
-          case (VScalar a1)
-          with False obtain X1 where a1e: "a1 = SRV X1" by (cases a1) auto
-          from VScalar shv obtain a2 where v2e: "v2 = VScalar a2" by (cases v2) simp_all
-          with nrv2 obtain X2 where a2e: "a2 = SRV X2" by (cases a2) auto
-          from ex_fresh_vname[of "{x, \<zeta>} \<union> dom \<eta>1"] fin1 obtain \<zeta>' where
-            z'n: "\<zeta>' \<notin> dom (\<eta>1(\<zeta> \<mapsto> v1))" and z'x: "\<zeta>' \<noteq> x" and z'z: "\<zeta>' \<noteq> \<zeta>" by auto
-          from ds1' EOp d1 VScalar a1e obtain a1' where
-            r1: "reprep_scalar \<Sigma>1a a1 = (a1', \<Sigma>1')" and e1': "\<eta>1' = \<eta>1(x \<mapsto> VScalar a1')"
-            by (auto simp: Let_def)
-          from ds2' EOp d2 v2e a2e obtain a2' where
-            r2: "reprep_scalar \<Sigma>2a a2 = (a2', \<Sigma>2')" and e2': "\<eta>2' = \<eta>2(x \<mapsto> VScalar a2')"
-            by (auto simp: Let_def)
-          have h1s: "(\<eta>1(\<zeta> \<mapsto> v1)) \<zeta> = Some (VScalar a1)" using VScalar by simp
-          have h2s: "(\<eta>2(\<zeta> \<mapsto> v2)) \<zeta> = Some (VScalar a2)" using v2e by simp
-          from A4_reprep_scalar[OF wfa1 wfa2 eq1 h1s h2s z'n r1 r2]
-          have eq2: "(\<eta>1(\<zeta> \<mapsto> v1, \<zeta>' \<mapsto> VScalar a1'), \<Sigma>1') \<approx> (\<eta>2(\<zeta> \<mapsto> v2, \<zeta>' \<mapsto> VScalar a2'), \<Sigma>2')"
-            and wfb1: "wf_state (\<eta>1(\<zeta> \<mapsto> v1, \<zeta>' \<mapsto> VScalar a1')) \<Sigma>1'"
-            and wfb2: "wf_state (\<eta>2(\<zeta> \<mapsto> v2, \<zeta>' \<mapsto> VScalar a2')) \<Sigma>2'"
-            and ex1b: "\<Sigma>1a \<sqsubseteq> \<Sigma>1'" and ex2b: "\<Sigma>2a \<sqsubseteq> \<Sigma>2'" by blast+
-          from A2_forgetting[OF wfb1 wfb2 eq2, of \<zeta>]
-          have eq3: "((\<eta>1(\<zeta> \<mapsto> v1, \<zeta>' \<mapsto> VScalar a1'))(\<zeta> := None), \<Sigma>1') \<approx>
-                     ((\<eta>2(\<zeta> \<mapsto> v2, \<zeta>' \<mapsto> VScalar a2'))(\<zeta> := None), \<Sigma>2')"
-            and wfc1: "wf_state ((\<eta>1(\<zeta> \<mapsto> v1, \<zeta>' \<mapsto> VScalar a1'))(\<zeta> := None)) \<Sigma>1'"
-            and wfc2: "wf_state ((\<eta>2(\<zeta> \<mapsto> v2, \<zeta>' \<mapsto> VScalar a2'))(\<zeta> := None)) \<Sigma>2'" by blast+
-          have u1: "((\<eta>1(\<zeta> \<mapsto> v1, \<zeta>' \<mapsto> VScalar a1'))(\<zeta> := None)) = \<eta>1(\<zeta>' \<mapsto> VScalar a1')"
-            using zn z'z by (intro HOL.ext) (auto simp: fun_upd_def domIff)
-          have u2: "((\<eta>2(\<zeta> \<mapsto> v2, \<zeta>' \<mapsto> VScalar a2'))(\<zeta> := None)) = \<eta>2(\<zeta>' \<mapsto> VScalar a2')"
-            using zn2 z'z by (intro HOL.ext) (auto simp: fun_upd_def domIff)
-          from z'n z'z have z'n1: "\<zeta>' \<notin> dom \<eta>1" by simp
-          from sh_eq_dom[OF sh_eq] z'n1 have z'n2: "\<zeta>' \<notin> dom \<eta>2" by simp
-          from table_ext_trans[OF ex1a ex1b] table_ext_trans[OF ex2a ex2b] wfc1 wfc2
-          have wft1': "wf_table \<Sigma>1'" and wft2': "wf_table \<Sigma>2'" and ex1: "\<Sigma>1 \<sqsubseteq> \<Sigma>1'" and ex2: "\<Sigma>2 \<sqsubseteq> \<Sigma>2'"
-            unfolding wf_state_def by simp_all
-          from A2_replace_var[OF wf_state_ext[OF wf1 wft1' ex1] wf_state_ext[OF wf2 wft2' ex2]
-                                 eq3[unfolded u1 u2] wfc1[unfolded u1] wfc2[unfolded u2] z'n1 z'n2 z'x]
-               e1' e2' ex1 ex2 show ?thesis by simp
-        next
-          case (VVec cs1)
-          with shv obtain cs2 where v2e: "v2 = VVec cs2" by (cases v2) simp_all
-          from wfa1 VVec have ne1: "cs1 \<noteq> []" by (auto simp: wf_state_def dest!: spec[where x=\<zeta>])
-          from d1 obtain w1 \<Sigma>1w u1 \<Sigma>1u where
-            d11: "denote_e \<eta>1 \<Sigma>1 e1 = Some (w1, \<Sigma>1w)" and d12: "denote_e \<eta>1 \<Sigma>1w e2 = Some (u1, \<Sigma>1u)"
-            and op1: "op_val w1 bop u1 = Some v1" and s1u: "\<Sigma>1u = \<Sigma>1a"
-            by (auto split: option.split_asm prod.split_asm)
-          from d2 obtain w2 \<Sigma>2w u2 \<Sigma>2u where
-            d21: "denote_e \<eta>2 \<Sigma>2 e1 = Some (w2, \<Sigma>2w)" and d22: "denote_e \<eta>2 \<Sigma>2w e2 = Some (u2, \<Sigma>2u)"
-            and op2: "op_val w2 bop u2 = Some v2" and s2u: "\<Sigma>2u = \<Sigma>2a"
-            by (auto split: option.split_asm prod.split_asm)
-          from ds1' EOp d1 d11 d12 op1 s1u VVec op_val_VVec_iff obtain cs1' where
-            rv1: "reprep_vec \<Sigma>1a cs1 = (cs1', \<Sigma>1')" and e1': "\<eta>1' = \<eta>1(x \<mapsto> VVec cs1')"
-            by (auto split: prod.split_asm)
-          from ds2' EOp d2 d21 d22 op2 s2u v2e op_val_VVec_iff obtain cs2' where
-            rv2: "reprep_vec \<Sigma>2a cs2 = (cs2', \<Sigma>2')" and e2': "\<eta>2' = \<eta>2(x \<mapsto> VVec cs2')"
-            by (auto split: prod.split_asm)
-          from ex_fresh_vname[of "{x, \<zeta>} \<union> dom \<eta>1"] fin1 obtain \<zeta>' where
-            z'n: "\<zeta>' \<notin> dom (\<eta>1(\<zeta> \<mapsto> v1))" and z'x: "\<zeta>' \<noteq> x" and z'z: "\<zeta>' \<noteq> \<zeta>" by auto
-          have h1v: "(\<eta>1(\<zeta> \<mapsto> v1)) \<zeta> = Some (VVec cs1)" using VVec by simp
-          have h2v: "(\<eta>2(\<zeta> \<mapsto> v2)) \<zeta> = Some (VVec cs2)" using v2e by simp
-          from A4_reprep_vec[OF ne1 wfa1 wfa2 eq1 h1v h2v z'n rv1 rv2]
-          have eq2: "(\<eta>1(\<zeta> \<mapsto> v1, \<zeta>' \<mapsto> VVec cs1'), \<Sigma>1') \<approx> (\<eta>2(\<zeta> \<mapsto> v2, \<zeta>' \<mapsto> VVec cs2'), \<Sigma>2')"
-            and wfb1: "wf_state (\<eta>1(\<zeta> \<mapsto> v1, \<zeta>' \<mapsto> VVec cs1')) \<Sigma>1'"
-            and wfb2: "wf_state (\<eta>2(\<zeta> \<mapsto> v2, \<zeta>' \<mapsto> VVec cs2')) \<Sigma>2'"
-            and ex1b: "\<Sigma>1a \<sqsubseteq> \<Sigma>1'" and ex2b: "\<Sigma>2a \<sqsubseteq> \<Sigma>2'" by blast+
-          from A2_forgetting[OF wfb1 wfb2 eq2, of \<zeta>]
-          have eq3: "((\<eta>1(\<zeta> \<mapsto> v1, \<zeta>' \<mapsto> VVec cs1'))(\<zeta> := None), \<Sigma>1') \<approx>
-                     ((\<eta>2(\<zeta> \<mapsto> v2, \<zeta>' \<mapsto> VVec cs2'))(\<zeta> := None), \<Sigma>2')"
-            and wfc1: "wf_state ((\<eta>1(\<zeta> \<mapsto> v1, \<zeta>' \<mapsto> VVec cs1'))(\<zeta> := None)) \<Sigma>1'"
-            and wfc2: "wf_state ((\<eta>2(\<zeta> \<mapsto> v2, \<zeta>' \<mapsto> VVec cs2'))(\<zeta> := None)) \<Sigma>2'" by blast+
-          have u1: "((\<eta>1(\<zeta> \<mapsto> v1, \<zeta>' \<mapsto> VVec cs1'))(\<zeta> := None)) = \<eta>1(\<zeta>' \<mapsto> VVec cs1')"
-            using zn z'z by (intro HOL.ext) (auto simp: fun_upd_def domIff)
-          have u2: "((\<eta>2(\<zeta> \<mapsto> v2, \<zeta>' \<mapsto> VVec cs2'))(\<zeta> := None)) = \<eta>2(\<zeta>' \<mapsto> VVec cs2')"
-            using zn2 z'z by (intro HOL.ext) (auto simp: fun_upd_def domIff)
-          from z'n z'z have z'n1: "\<zeta>' \<notin> dom \<eta>1" by simp
-          from sh_eq_dom[OF sh_eq] z'n1 have z'n2: "\<zeta>' \<notin> dom \<eta>2" by simp
-          from table_ext_trans[OF ex1a ex1b] table_ext_trans[OF ex2a ex2b] wfc1 wfc2
-          have wft1': "wf_table \<Sigma>1'" and wft2': "wf_table \<Sigma>2'" and ex1: "\<Sigma>1 \<sqsubseteq> \<Sigma>1'" and ex2: "\<Sigma>2 \<sqsubseteq> \<Sigma>2'"
-            unfolding wf_state_def by simp_all
-          from wfc1[unfolded u1] have ne1': "VVec cs1' \<noteq> VVec []"
-            by (auto simp: wf_state_def dest!: spec[where x=\<zeta>'])
-          from A2_replace_var[OF wf_state_ext[OF wf1 wft1' ex1] wf_state_ext[OF wf2 wft2' ex2]
-                                 eq3[unfolded u1 u2] wfc1[unfolded u1] wfc2[unfolded u2] z'n1 z'n2 z'x ne1']
-               e1' e2' ex1 ex2 show ?thesis by simp
-        qed
-      qed
-    qed
+           e1' e2' ex1 ex2 show "(\<eta>1', \<Sigma>1') \<approx> (\<eta>2', \<Sigma>2') \<and> wf_state \<eta>1' \<Sigma>1' \<and> wf_state \<eta>2' \<Sigma>2' \<and> \<Sigma>1 \<sqsubseteq> \<Sigma>1' \<and> \<Sigma>2 \<sqsubseteq> \<Sigma>2'"
+        by simp
     qed
   next
     case (SUpdate x bop e)
