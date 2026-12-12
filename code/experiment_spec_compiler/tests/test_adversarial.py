@@ -11,11 +11,11 @@ from experiment_spec_compiler.validate import certify, find_validator_binary, to
 
 def _adversarial_cases() -> list[tuple[str, Prog, str, str]]:
     # 1. Broken independence (bogus CSE): merge two vdist.dist ops into one shared SSA value.
-    c1 = compile_program("a = dist(u); b = dist(u); return a - b;")
+    c1 = compile_program("a = 0..4; b = 0..4; return a - b;")
     bad1 = (
         "module {\n"
         "  func.func @main() -> !vdist.dist<!vdist.real> {\n"
-        '    %0 = vdist.dist "u" : !vdist.dist<!vdist.real>\n'
+        '    %0 = vdist.dist "0..4" : !vdist.dist<!vdist.real>\n'
         "    %1 = vdist.sub %0, %0 : !vdist.dist<!vdist.real>, !vdist.dist<!vdist.real> -> !vdist.dist<!vdist.real>\n"
         "    vdist.return %1 : !vdist.dist<!vdist.real>\n"
         "  }\n"
@@ -24,12 +24,12 @@ def _adversarial_cases() -> list[tuple[str, Prog, str, str]]:
 
     # 2a. Dropped explicit re-preparation: remove vdist.instance on b = dist(a + 0)
     #     (making independent b share a's instance).
-    c2a = compile_program("a = dist(u); b = dist(a + 0); return b - a;")
+    c2a = compile_program("a = 0..4; b = dist(a + 0); return b - a;")
     bad2a = (
         "module {\n"
         "  func.func @main() -> !vdist.dist<!vdist.real> {\n"
         "    %0 = vdist.const #vdist.rat<0, 1> : !vdist.real\n"
-        '    %1 = vdist.dist "u" : !vdist.dist<!vdist.real>\n'
+        '    %1 = vdist.dist "0..4" : !vdist.dist<!vdist.real>\n'
         "    %2 = vdist.add %1, %0 : !vdist.dist<!vdist.real>, !vdist.real -> !vdist.dist<!vdist.real>\n"
         "    %3 = vdist.sub %2, %1 : !vdist.dist<!vdist.real>, !vdist.dist<!vdist.real> -> !vdist.dist<!vdist.real>\n"
         "    vdist.return %3 : !vdist.dist<!vdist.real>\n"
@@ -39,13 +39,13 @@ def _adversarial_cases() -> list[tuple[str, Prog, str, str]]:
 
     # 2b. Spurious extra independence on correlated b = a + 1
     #     (breaking uniform SAssign correlation).
-    c2b = compile_program("a = dist(u); b = a + 1; return b - a;")
+    c2b = compile_program("a = 0..4; b = a + 1; return b - a;")
     bad2b = (
         "module {\n"
         "  func.func @main() -> !vdist.dist<!vdist.real> {\n"
         "    %0 = vdist.const #vdist.rat<1, 1> : !vdist.real\n"
-        '    %1 = vdist.dist "u" : !vdist.dist<!vdist.real>\n'
-        '    %2 = vdist.dist "u" : !vdist.dist<!vdist.real>\n'
+        '    %1 = vdist.dist "0..4" : !vdist.dist<!vdist.real>\n'
+        '    %2 = vdist.dist "0..4" : !vdist.dist<!vdist.real>\n'
         "    %3 = vdist.add %2, %0 : !vdist.dist<!vdist.real>, !vdist.real -> !vdist.dist<!vdist.real>\n"
         "    %4 = vdist.sub %3, %1 : !vdist.dist<!vdist.real>, !vdist.dist<!vdist.real> -> !vdist.dist<!vdist.real>\n"
         "    vdist.return %4 : !vdist.dist<!vdist.real>\n"
@@ -54,11 +54,11 @@ def _adversarial_cases() -> list[tuple[str, Prog, str, str]]:
     )
 
     # 3. Wrong operand order: swap operands of vdist.sub and vdist.div.
-    c3a = compile_program("a = dist(u); b = a + 1; return b - a;")
+    c3a = compile_program("a = 0..4; b = a + 1; return b - a;")
     bad3a = c3a.mlir_post.replace("vdist.sub %2, %1", "vdist.sub %1, %2")
     assert bad3a != c3a.mlir_post
 
-    c3b = compile_program("a = dist(u); return 1 / a;")
+    c3b = compile_program("a = 0..4; return 1 / a;")
     bad3b = c3b.mlir_post.replace(
         "vdist.div %0, %1 : !vdist.real, !vdist.dist<!vdist.real>",
         "vdist.div %1, %0 : !vdist.dist<!vdist.real>, !vdist.real",
@@ -74,8 +74,8 @@ def _adversarial_cases() -> list[tuple[str, Prog, str, str]]:
     assert bad5 != c3a.mlir_post
 
     # 6. Wave 3 failure-erasing rewrites: 0 * (1 / a) -> 0 and (1 / a) - (1 / a) -> 0.
-    c6a = compile_program("a = dist(u); return 0 * (1 / a);")
-    c6b = compile_program("a = dist(u); return (1 / a) - (1 / a);")
+    c6a = compile_program("a = 0..4; return 0 * (1 / a);")
+    c6b = compile_program("a = 0..4; return (1 / a) - (1 / a);")
     zero_real_post = (
         "module {\n"
         "  func.func @main() -> !vdist.real {\n"

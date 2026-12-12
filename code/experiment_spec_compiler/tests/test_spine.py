@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import unittest
 
+from compiler.parser.parser import parse as parse_lark
+from compiler.printer import unparse
+
 from experiment_spec_compiler.elaborate import (
     EDist,
     EDistIndep,
@@ -18,34 +21,34 @@ from experiment_spec_compiler.validate import certify, find_validator_binary, to
 POSITIVE_CORPUS: list[tuple[str, str]] = [
     ("1_pure_real_const_fold", "x = 2 + 3; return x * 4;"),
     ("1b_negative_rational", "return -1.5;"),
-    ("2_independent_dists", "a = dist(u); b = dist(u); return a - b;"),
-    ("3_sharing_bare_assign", "a = dist(u); b = a; return a - b;"),
-    ("4a_correlated_computed_assign", "a = dist(u); b = a + 1; return b - a;"),
-    ("4b_explicit_indep_computed", "a = dist(u); b = dist(a + 1); return b - a;"),
-    ("4c_explicit_indep_bare", "a = dist(u); b = dist(a); return b - a;"),
-    ("4d_explicit_indep_nested", "a = dist(u); b = dist(dist(a)); return b - a;"),
-    ("4e_ref_transparent_temp", "a = dist(u); t = a + 1; return t + a;"),
-    ("4f_ref_transparent_inline", "a = dist(u); return (a + 1) + a;"),
-    ("5a_correlated_add_zero", "a = dist(u); b = a + 0; return b - a;"),
-    ("5b_explicit_indep_add_zero", "a = dist(u); b = dist(a + 0); return b - a;"),
-    ("6a_update_add", "a = dist(u); b = a; a += 1; return a - b;"),
-    ("6b_update_sub_mul_div", "a = dist(u); b = a; a -= 1; a *= 2; a /= 3; return a - b;"),
+    ("2_independent_dists", "a = 0..4; b = 0..4; return a - b;"),
+    ("3_sharing_bare_assign", "a = 0..4; b = a; return a - b;"),
+    ("4a_correlated_computed_assign", "a = 0..4; b = a + 1; return b - a;"),
+    ("4b_explicit_indep_computed", "a = 0..4; b = dist(a + 1); return b - a;"),
+    ("4c_explicit_indep_bare", "a = 0..4; b = dist(a); return b - a;"),
+    ("4d_explicit_indep_nested", "a = 0..4; b = dist(dist(a)); return b - a;"),
+    ("4e_ref_transparent_temp", "a = 0..4; t = a + 1; return t + a;"),
+    ("4f_ref_transparent_inline", "a = 0..4; return (a + 1) + a;"),
+    ("5a_correlated_add_zero", "a = 0..4; b = a + 0; return b - a;"),
+    ("5b_explicit_indep_add_zero", "a = 0..4; b = dist(a + 0); return b - a;"),
+    ("6a_update_add", "a = 0..4; b = a; a += 1; return a - b;"),
+    ("6b_update_sub_mul_div", "a = 0..4; b = a; a -= 1; a *= 2; a /= 3; return a - b;"),
     (
         "7a_vectors_ops_and_dot",
-        "a = dist(u); b = dist(v); c = [a, 2]; d = [b, 3]; "
+        "a = 0..4; b = 0..8; c = [a, 2]; d = [b, 3]; "
         "e = (c + d) - [1, 1]; f = (2 * e) / 2; return f * [1, 1];",
     ),
     (
         "7b_vectors_componentwise_indep",
-        "a = dist(u); v = [dist(a + 1), a]; w = v + [1, 2]; return w * [1, 1];",
+        "a = 0..4; v = [dist(a + 1), a]; w = v + [1, 2]; return w * [1, 1];",
     ),
-    ("7c_vectors_dot_direct", "a = dist(u); b = dist(v); return [a, 1] * [b, 2];"),
-    ("7d_singleton_vector", "a = dist(u); v = [a]; return v * [2];"),
+    ("7c_vectors_dot_direct", "a = 0..4; b = 0..8; return [a, 1] * [b, 2];"),
+    ("7d_singleton_vector", "a = 0..4; v = [a]; return v * [2];"),
     ("8a_failure_div_zero", "return 1 / 0;"),
-    ("8b_failure_div_dist", "a = dist(u); return 1 / a;"),
+    ("8b_failure_div_dist", "a = 0..4; return 1 / a;"),
     ("8c_failure_unused_dce", "z = 1 / 0; return 5;"),
     ("8d_dead_sexpr_stmt", "1 / 0; return 5;"),
-    ("9_dead_code_and_shadowing", "x = dist(u); x = 5; return x;"),
+    ("9_dead_code_and_shadowing", "x = 0..4; x = 5; return x;"),
 ]
 
 
@@ -91,23 +94,23 @@ class SpineCorpusTest(unittest.TestCase):
         self.assertEqual(results["2_independent_dists"][0].mlir_post.count("vdist.dist "), 2)
         self.assertEqual(results["3_sharing_bare_assign"][0].mlir_post.count("vdist.dist "), 1)
 
-        # Fixture 4a / 5a: uniform SAssign keeps correlation (1 vdist.dist "u", 0 vdist.instance)
+        # Fixture 4a / 5a: uniform SAssign keeps correlation (1 vdist.dist "0..4", 0 vdist.instance)
         for corr_name in ("4a_correlated_computed_assign", "5a_correlated_add_zero"):
             compiled, sexpr = results[corr_name]
             self.assertNotIn("vdist.instance", compiled.mlir_pre)
             self.assertNotIn("vdist.instance", compiled.mlir_post)
             self.assertNotIn("(indep ", sexpr)
-            self.assertEqual(compiled.mlir_post.count('vdist.dist "u"'), 1)
+            self.assertEqual(compiled.mlir_post.count('vdist.dist "0..4"'), 1)
 
         # Referential transparency: t = a + 1; return t + a; == return (a + 1) + a;
         c_temp, _ = results["4e_ref_transparent_temp"]
         c_inline, _ = results["4f_ref_transparent_inline"]
         self.assertNotIn("vdist.instance", c_temp.mlir_pre)
         self.assertEqual(c_temp.mlir_post, c_inline.mlir_post)
-        self.assertEqual(c_temp.mlir_post.count('vdist.dist "u"'), 1)
+        self.assertEqual(c_temp.mlir_post.count('vdist.dist "0..4"'), 1)
 
         # Explicit independence via dist(...): emits vdist.instance in MLIR_pre,
-        # serialises (indep ...), and resolves to 2 independent vdist.dist "u" ops in MLIR_post
+        # serialises (indep ...), and resolves to 2 independent vdist.dist "0..4" ops in MLIR_post
         for indep_name in (
             "4b_explicit_indep_computed",
             "4c_explicit_indep_bare",
@@ -119,7 +122,7 @@ class SpineCorpusTest(unittest.TestCase):
             self.assertIn("vdist.instance", compiled.mlir_pre)
             self.assertIn("(indep ", sexpr)
             self.assertNotIn("vdist.instance", compiled.mlir_post)
-            self.assertEqual(compiled.mlir_post.count('vdist.dist "u"'), 2)
+            self.assertEqual(compiled.mlir_post.count('vdist.dist "0..4"'), 2)
 
         self.assertEqual(results["4d_explicit_indep_nested"][0].mlir_pre.count("vdist.instance"), 2)
         self.assertEqual(results["7b_vectors_componentwise_indep"][0].mlir_pre.count("vdist.instance"), 1)
@@ -130,7 +133,7 @@ class SpineCorpusTest(unittest.TestCase):
         self.assertNotIn("vdist.div", results["8c_failure_unused_dce"][0].mlir_post)
         self.assertIn("(expr (op div ", results["8d_dead_sexpr_stmt"][1])
         self.assertNotIn("vdist.div", results["8d_dead_sexpr_stmt"][0].mlir_post)
-        # Fixture 9: shadowed dist(u) is dropped by DCE
+        # Fixture 9: shadowed 0..4 is dropped by DCE
         self.assertNotIn("vdist.dist", results["9_dead_code_and_shadowing"][0].mlir_post)
         # Fixture 7c: dot product + alloca/store/load present in MLIR_pre and absent in MLIR_post
         self.assertIn("(dot ", results["7c_vectors_dot_direct"][1])
@@ -141,23 +144,53 @@ class SpineCorpusTest(unittest.TestCase):
         self.assertEqual(to_sexpr(src, c0.mlir_pre, c0.mlir_post), results["1_pure_real_const_fold"][1])
 
     def test_dist_indep_parsing_and_typing(self) -> None:
-        prog_prim = parse("b = dist(u); return b;")
-        self.assertEqual(prog_prim.stmts[0].expr, EDist("u"))
+        self.assertEqual(parse("a = 0..4; return a;").stmts[0].expr, EDist("0..4"))
+        self.assertEqual(parse("a = 0 .. 4; return a;").stmts[0].expr, EDist("0..4"))
+        self.assertEqual(parse("a = -2..3; return a;").stmts[0].expr, EDist("-2..3"))
 
-        prog_indep = parse("a = dist(u); b = dist(a); return b;")
+        prog_indep = parse("a = 0..4; b = dist(a); return b;")
         self.assertEqual(prog_indep.stmts[1].expr, EDistIndep(EVar("a")))
 
-        with self.assertRaises(ParseError):
-            parse("a = dist(); return a;")
+        prog_indep_range = parse("// comment\nb = dist(0..4); // trailing\nreturn b;")
+        self.assertEqual(prog_indep_range.stmts[0].expr, EDistIndep(EDist("0..4")))
+
+        for bad_syntax in (
+            "a = 3..3; return a;",
+            "a = 4..0; return a;",
+            "a = 0..1.5; return a;",
+            "a = dist(); return a;",
+            "a = []; return 0;",
+            "x = 0..4; if x < 2 { x += 1; } return x;",
+            "x = 0; for i in 0..4 { x += i; } return x;",
+            "function f(x) { return x; } return f(1);",
+            "x = 0..4; x ?= x == 1; return x;",
+            "x = 1; x ~= 1; return 0;",
+        ):
+            with self.subTest(bad_syntax=bad_syntax):
+                with self.assertRaises(ParseError):
+                    parse(bad_syntax)
 
         for bad_source in (
+            "b = dist(u); return b;",
             "a = 5; b = dist(a); return b;",
             "return dist(5);",
-            "a = [dist(u), 1]; b = dist(a); return b;",
+            "a = [0..4, 1]; b = dist(a); return b;",
         ):
             with self.subTest(source=bad_source):
                 with self.assertRaises(ElaborationError):
                     compile_program(bad_source)
+
+        roundtrip_src = (
+            "a = 0..4;\n"
+            "b = dist(a + 1);\n"
+            "v = [a, 2];\n"
+            "a *= 2;\n"
+            "a /= 3;\n"
+            "return b - a;"
+        )
+        printed = unparse(parse_lark(roundtrip_src, "v3"))
+        self.assertEqual(printed, roundtrip_src)
+        self.assertEqual(parse(printed), parse(roundtrip_src))
 
     def test_positive_corpus_certify(self) -> None:
         try:

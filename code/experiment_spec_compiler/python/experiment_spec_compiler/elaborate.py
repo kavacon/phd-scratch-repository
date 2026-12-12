@@ -4,8 +4,23 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from fractions import Fraction
-import re
 from typing import Literal, Union
+
+from lark.exceptions import LarkError
+
+from compiler.parser.grammar import (
+    Assign,
+    BinOp as ParserBinOp,
+    DistIndep,
+    Distribution,
+    ExprStmt,
+    Node,
+    Number,
+    Return,
+    Variable,
+    Vector,
+)
+from compiler.parser.parser import parse as parse_lark
 
 BinOp = Literal["add", "sub", "mul", "div"]
 
@@ -141,183 +156,63 @@ def type_of_op(op: BinOp, lhs: Ty, rhs: Ty) -> Ty:
 
 
 # ---------------------------------------------------------------------------
-# Lexer & Recursive-Descent Parser
+# Lark Grammar v3 Bridge -> Syntax.thy AST
 # ---------------------------------------------------------------------------
 
-_TOKEN_SPEC = [
-    ("WS", r"[ \t\r\n]+"),
-    ("COMMENT", r"#[^\n]*"),
-    ("NUMBER", r"\d+(?:\.\d+)?"),
-    ("IDENT", r"[a-zA-Z_][a-zA-Z0-9_]*"),
-    ("UPDATE_OP", r"\+=|-=|\*=|/="),
-    ("OP", r"[+\-*/=]"),
-    ("LPAREN", r"\("),
-    ("RPAREN", r"\)"),
-    ("LBRACK", r"\["),
-    ("RBRACK", r"\]"),
-    ("COMMA", r","),
-    ("SEMI", r";"),
-    ("MISMATCH", r"."),
-]
-_TOKEN_RE = re.compile("|".join(f"(?P<{name}>{pattern})" for name, pattern in _TOKEN_SPEC))
-_RESERVED = {"dist": "DIST", "return": "RETURN"}
 _OP_MAP: dict[str, BinOp] = {"+": "add", "-": "sub", "*": "mul", "/": "div"}
-_UPDATE_MAP: dict[str, BinOp] = {"+=": "add", "-=": "sub", "*=": "mul", "/=": "div"}
 
 
-@dataclass(frozen=True)
-class _Token:
-    kind: str
-    value: str
-    pos: int
+def _from_parser_expr(node: Node) -> Expr:
+    if isinstance(node, Number):
+        return EReal(Fraction(str(node.value)))
+    if isinstance(node, Variable):
+        return EVar(node.name)
+    if isinstance(node, Distribution):
+        if not isinstance(node.start, Number) or not isinstance(node.stop, Number):
+            raise ParseError(f"distribution bounds must be integer literals: {node!r}")
+        return EDist(f"{int(node.start.value)}..{int(node.stop.value)}")
+    if isinstance(node, DistIndep):
+        return EDistIndep(_from_parser_expr(node.expr))
+    if isinstance(node, ParserBinOp):
+        op = _OP_MAP.get(node.op)
+        if op is None:
+            raise ParseError(f"unsupported binary operator {node.op!r} in Syntax.thy")
+        return EOp(op, _from_parser_expr(node.left), _from_parser_expr(node.right))
+    if isinstance(node, Vector):
+        if not node.elements:
+            raise ParseError("empty vector '[]' is forbidden")
+        return EVec(tuple(_from_parser_expr(elem) for elem in node.elements))
+    raise ParseError(f"unsupported expression node {type(node).__name__} in Syntax.thy")
 
 
-def _tokenize(source: str) -> list[_Token]:
-    tokens: list[_Token] = []
-    for m in _TOKEN_RE.finditer(source):
-        kind = m.lastgroup
-        assert kind is not None
-        value = m.group()
-        if kind in ("WS", "COMMENT"):
-            continue
-        if kind == "MISMATCH":
-            raise ParseError(f"unexpected character {value!r} at offset {m.start()}")
-        if kind == "IDENT":
-            kind = _RESERVED.get(value, "IDENT")
-        elif kind == "OP" and value == "=":
-            kind = "EQ"
-        tokens.append(_Token(kind, value, m.start()))
-    tokens.append(_Token("EOF", "", len(source)))
-    return tokens
-
-
-class _Parser:
-    def __init__(self, tokens: list[_Token]) -> None:
-        self.tokens = tokens
-        self.pos = 0
-        self.bound_vars: set[str] = set()
-
-    def peek(self, offset: int = 0) -> _Token:
-        idx = self.pos + offset
-        return self.tokens[idx] if idx < len(self.tokens) else self.tokens[-1]
-
-    def advance(self) -> _Token:
-        tok = self.tokens[self.pos]
-        self.pos += 1
-        return tok
-
-    def expect(self, kind: str, desc: str | None = None) -> _Token:
-        tok = self.peek()
-        if tok.kind != kind:
-            label = desc or kind
-            raise ParseError(f"expected {label}, got {tok.kind} ({tok.value!r}) at offset {tok.pos}")
-        self.pos += 1
-        return tok
-
-    def parse_program(self) -> Prog:
-        stmts: list[Stmt] = []
-        while self.peek().kind != "RETURN":
-            if self.peek().kind == "EOF":
-                raise ParseError("program must end with 'return <expr>;'")
-            stmts.append(self.parse_stmt())
-        self.expect("RETURN", "'return'")
-        ret_expr = self.parse_expr()
-        self.expect("SEMI", "';'")
-        self.expect("EOF", "end of input")
-        return Prog(tuple(stmts), ret_expr)
-
-    def parse_stmt(self) -> Stmt:
-        tok = self.peek()
-        nxt = self.peek(1)
-        if tok.kind == "IDENT" and nxt.kind == "EQ":
-            name = self.advance().value
-            self.advance()
-            expr = self.parse_expr()
-            self.expect("SEMI", "';'")
-            self.bound_vars.add(name)
-            return SAssign(name, expr)
-        if tok.kind == "IDENT" and nxt.kind == "UPDATE_OP":
-            name = self.advance().value
-            op_tok = self.advance()
-            expr = self.parse_expr()
-            self.expect("SEMI", "';'")
-            return SUpdate(name, _UPDATE_MAP[op_tok.value], expr)
-        expr = self.parse_expr()
-        self.expect("SEMI", "';'")
-        return SExpr(expr)
-
-    def parse_expr(self) -> Expr:
-        return self.parse_add()
-
-    def parse_add(self) -> Expr:
-        lhs = self.parse_mul()
-        while self.peek().kind == "OP" and self.peek().value in ("+", "-"):
-            op_tok = self.advance()
-            rhs = self.parse_mul()
-            lhs = EOp(_OP_MAP[op_tok.value], lhs, rhs)
-        return lhs
-
-    def parse_mul(self) -> Expr:
-        lhs = self.parse_unary()
-        while self.peek().kind == "OP" and self.peek().value in ("*", "/"):
-            op_tok = self.advance()
-            rhs = self.parse_unary()
-            lhs = EOp(_OP_MAP[op_tok.value], lhs, rhs)
-        return lhs
-
-    def parse_unary(self) -> Expr:
-        if self.peek().kind == "OP" and self.peek().value == "-":
-            self.advance()
-            if self.peek().kind == "NUMBER":
-                num_tok = self.advance()
-                return EReal(-Fraction(num_tok.value))
-            operand = self.parse_unary()
-            return EOp("sub", EReal(Fraction(0)), operand)
-        return self.parse_primary()
-
-    def parse_primary(self) -> Expr:
-        tok = self.peek()
-        if tok.kind == "NUMBER":
-            self.advance()
-            return EReal(Fraction(tok.value))
-        if tok.kind == "DIST":
-            self.advance()
-            self.expect("LPAREN", "'('")
-            if self.peek().kind == "RPAREN":
-                raise ParseError(f"empty 'dist()' is forbidden at offset {self.peek().pos}")
-            if self.peek().kind == "IDENT" and self.peek(1).kind == "RPAREN":
-                ident_tok = self.advance()
-                self.expect("RPAREN", "')'")
-                if ident_tok.value in self.bound_vars:
-                    return EDistIndep(EVar(ident_tok.value))
-                return EDist(ident_tok.value)
-            inner = self.parse_expr()
-            self.expect("RPAREN", "')'")
-            return EDistIndep(inner)
-        if tok.kind == "IDENT":
-            self.advance()
-            return EVar(tok.value)
-        if tok.kind == "LBRACK":
-            self.advance()
-            if self.peek().kind == "RBRACK":
-                raise ParseError(f"empty vector '[]' is forbidden at offset {self.peek().pos}")
-            elems = [self.parse_expr()]
-            while self.peek().kind == "COMMA":
-                self.advance()
-                elems.append(self.parse_expr())
-            self.expect("RBRACK", "']'")
-            return EVec(tuple(elems))
-        if tok.kind == "LPAREN":
-            self.advance()
-            inner = self.parse_expr()
-            self.expect("RPAREN", "')'")
-            return inner
-        raise ParseError(f"unexpected token {tok.kind} ({tok.value!r}) at offset {tok.pos}")
+def _from_parser_stmt(node: Node) -> Stmt:
+    if isinstance(node, Assign):
+        if (
+            node.inplace
+            and isinstance(node.value, ParserBinOp)
+            and isinstance(node.value.left, Variable)
+            and node.value.left.name == node.name
+        ):
+            op = _OP_MAP.get(node.value.op)
+            if op is None:
+                raise ParseError(f"unsupported update operator {node.value.op!r} in Syntax.thy")
+            return SUpdate(node.name, op, _from_parser_expr(node.value.right))
+        return SAssign(node.name, _from_parser_expr(node.value))
+    if isinstance(node, ExprStmt):
+        return SExpr(_from_parser_expr(node.expr))
+    raise ParseError(f"unsupported statement node {type(node).__name__} in Syntax.thy")
 
 
 def parse(source: str) -> Prog:
-    """Parse ``source`` according to the exact ``Syntax.thy`` grammar."""
-    return _Parser(_tokenize(source)).parse_program()
+    """Parse ``source`` with ``grammar_v3.lark`` into the exact ``Syntax.thy`` AST."""
+    try:
+        nodes = parse_lark(source, grammar="v3")
+    except (LarkError, ValueError) as exc:
+        raise ParseError(str(exc)) from exc
+    if not nodes or not isinstance(nodes[-1], Return):
+        raise ParseError("program must end with 'return <expr>;'")
+    stmts = tuple(_from_parser_stmt(stmt) for stmt in nodes[:-1])
+    return Prog(stmts, _from_parser_expr(nodes[-1].value))
 
 
 # ---------------------------------------------------------------------------

@@ -20,39 +20,40 @@ Any change to the surface syntax, `Value-dist` MLIR dialect, S-expression schema
 
 ---
 
-## 1. Surface Syntax (1-to-1 with `Syntax.thy`)
+## 1. Surface Syntax (Shared Lark `grammar_v3.lark` for `Syntax.thy`)
 
-The frontend accepts **exactly** the core language formalised in `code/formalisation/isabelle/big_step_rv_semantics/Syntax.thy`:
+The frontend reads source via `code/helper/python/compiler/parser/parser.py` (`parse(..., grammar="v3")`) backed by `code/helper/resources/grammar_v3.lark`, matching the shared Lark grammar conventions of `grammar_v1.lark` and `grammar_v2.lark` narrowed to the core formalised in `code/formalisation/isabelle/big_step_rv_semantics/Syntax.thy`:
 
 ```text
-program   ::= stmt* "return" expr ";"
-stmt      ::= ident "=" expr ";"                  -> SAssign
-            | ident ("+=" | "-=" | "*=" | "/=") expr ";"  -> SUpdate
-            | expr ";"                            -> SExpr
-expr      ::= number                              -> EReal (exact rational)
-            | "-" number                          -> EReal (negative rational)
-            | "-" expr                            -> EOp Sub (EReal 0) expr
-            | ident                               -> EVar
-            | "dist" "(" ident ")"                -> EDist law_name (when ident not in bound_vars)
-            | "dist" "(" expr ")"                 -> EDistIndep expr (when ident in bound_vars or compound expr)
-            | "[" expr ("," expr)* "]"            -> EVec (non-empty)
-            | expr ("+" | "-" | "*" | "/") expr   -> EOp
-            | "(" expr ")"
+start          ::= statement* return_stmt
+statement      ::= NAME "=" expr ";"                               -> SAssign
+                 | NAME ("+=" | "-=" | "*=" | "/=") expr ";"       -> SUpdate
+                 | expr ";"                                        -> SExpr
+return_stmt    ::= "return" expr ";"                               -> PReturn
+expr           ::= sum
+unary          ::= atom | "-" unary
+atom           ::= NUMBER                                          -> EReal (exact rational)
+                 | DISTRIBUTION                                    -> EDist "<start>..<stop>"
+                 | "dist" "(" expr ")"                             -> EDistIndep expr
+                 | "[" expr ("," expr)* "]"                        -> EVec (non-empty)
+                 | NAME                                            -> EVar
+                 | "(" expr ")"
 ```
 
-- **Lexical & disambiguation rules:**
-  - `ident`: `[a-zA-Z_][a-zA-Z0-9_]*`, excluding reserved keywords `dist` and `return`.
-  - `number`: integer (`0`, `42`) or decimal (`1.5` = `3/2`), represented exactly as reduced rational `(num, den)` with `den > 0`.
+- **Lexical & distribution rules:**
+  - `NAME`: `CNAME` (`[a-zA-Z_][a-zA-Z0-9_]*`), excluding reserved keywords `dist` and `return`.
+  - `NUMBER`: integer (`0`, `42`) or decimal (`1.5` = `3/2`), represented exactly as reduced rational `(num, den)` with `den > 0`. Unary `-` parses `-1.5` as negative rational and `-expr` as `EOp Sub (EReal 0) expr`.
+  - `DISTRIBUTION`: `SIGNED_INT WS? ".." WS? SIGNED_INT` (e.g. `0..4`, `0..8`, `-2..3`), representing the uniform discrete probability law over integers `[start, stop)` with `start < stop` (validated in `_ToGrammar.distribution`; invalid ranges such as `3..3`, `4..0`, or non-integer bounds `0..1.5` raise `ParseError`). Maps to `EDist("<start>..<stop>")` (`TScalar TDist`).
+  - `dist(expr)`: unconditionally parses as `EDistIndep(expr)` (no lexical `bound_vars` overload), type-checked under `T_Dist_Indep` (`expr` must have type `TScalar TDist`, returning `TScalar TDist`).
   - Operator precedence: unary `-` > `*`, `/` (left-assoc) > `+`, `-` (left-assoc).
-  - Whitespace and `#` line comments (if any) are ignored.
-  - **`dist(...)` disambiguation (`EDist` vs. `EDistIndep`):** Track `bound_vars` lexically across prior `SAssign` statements (`x = e;`). If the argument is a bare identifier `name` NOT in `bound_vars`, parse as primitive law `EDist(name)` (`TScalar TDist`). If `name` IS in `bound_vars` or the argument is any compound expression, parse as `EDistIndep(expr)` (which type-checks under `T_Dist_Indep`: `expr` must have type `TScalar TDist`, returning `TScalar TDist`).
-  - **Reject anything outside `Syntax.thy`** (no `if`, `for`, `while`, `?=`, comparisons, booleans, functions, or empty vectors `[]`).
-- **Symbolic distributions:** `dist(u)` (primitive `EDist`) names an abstract real probability law `u :: string` interpreted under any valid `law_env :: string => real measure` satisfying `∀k. is_real_law (law_env k)`.
+  - Whitespace and `//` line comments (`COMMENT: "//" /[^\n]*/`) are ignored.
+  - **Reject anything outside `Syntax.thy` / `grammar_v3.lark`** (no `if`, `for`, `while`, `function`, `?=`, `~=`, comparisons, booleans, or empty vectors `[]`).
+- **Symbolic distributions:** `start..stop` (`EDist("<start>..<stop>")`) names an abstract real probability law interpreted uniformly in any valid `law_env :: string => real measure` satisfying `∀k. is_real_law (law_env k)`.
 
 ### Elaboration Correlation & Explicit Re-preparation Semantics (`BigStep.thy` faithful)
 
 - `x = e;` (`SAssign` — uniform correlation):
-  - Evaluate `e` and bind `x` directly to its value **without** emitting `vdist.instance` (`S_Assign`), whether `e` is a bare variable, `dist(u)`, `dist(e')`, a computed expression, or a vector. Thus `b = a;` and `b = a + 0;` retain correlation identically, and extracting temporaries (`t = a + 1; return t + a;` vs. `return (a + 1) + a;`) is referentially transparent.
+  - Evaluate `e` and bind `x` directly to its value **without** emitting `vdist.instance` (`S_Assign`), whether `e` is a bare variable, `0..4`, `dist(e')`, a computed expression, or a vector. Thus `b = a;` and `b = a + 0;` retain correlation identically, and extracting temporaries (`t = a + 1; return t + a;` vs. `return (a + 1) + a;`) is referentially transparent.
 - `dist(e)` (`EDistIndep` — explicit re-preparation):
   - Evaluate `e` (type `!vdist.dist<!vdist.real>`) and emit `vdist.instance %val : !vdist.dist<!vdist.real> -> !vdist.dist<!vdist.real>` (`E_Dist_Indep`). Vector independent components are written explicitly with `dist(e_j)` inside `[e_1, ..., e_k]`.
 - `x += e;` / `x -= e;` / `x *= e;` / `x /= e;` (`SUpdate`):
@@ -218,14 +219,14 @@ Examples: `5` -> `(rat 5 1)`, `-1.5` -> `(rat -3 2)`.
 
 ### Positive Corpus (9 fixtures — must certify `CERTIFIED` with rewrites OFF and ON)
 1. Pure real arithmetic & constant folding: `x = 2 + 3; return x * 4;`
-2. Independent distributions: `a = dist(u); b = dist(u); return a - b;`
-3. Sharing via bare-name assignment: `a = dist(u); b = a; return a - b;`
-4. Correlated assignment vs. explicit re-preparation: `a = dist(u); b = a + 1; return b - a;` (correlated, 1 `vdist.dist`, 0 `vdist.instance`) and `a = dist(u); b = dist(a + 1); return b - a;` (independent, `vdist.instance` resolved to 2 `vdist.dist`).
-5. Explicit identity re-preparation vs. correlated `a + 0`: `a = dist(u); b = a + 0; return b - a;` (correlated, 1 `vdist.dist`) and `a = dist(u); b = dist(a + 0); return b - a;` (keeps `vdist.instance` in `MLIR_pre`, resolves to 2 independent `vdist.dist` in `MLIR_post` even when `x + 0 -> x` is enabled!).
-6. Updates retaining correlation: `a = dist(u); b = a; a += 1; return a - b;` (plus coverage for `-=`, `*=`, `/=`)
+2. Independent distributions: `a = 0..4; b = 0..4; return a - b;`
+3. Sharing via bare-name assignment: `a = 0..4; b = a; return a - b;`
+4. Correlated assignment vs. explicit re-preparation: `a = 0..4; b = a + 1; return b - a;` (correlated, 1 `vdist.dist`, 0 `vdist.instance`) and `a = 0..4; b = dist(a + 1); return b - a;` (independent, `vdist.instance` resolved to 2 `vdist.dist`).
+5. Explicit identity re-preparation vs. correlated `a + 0`: `a = 0..4; b = a + 0; return b - a;` (correlated, 1 `vdist.dist`) and `a = 0..4; b = dist(a + 0); return b - a;` (keeps `vdist.instance` in `MLIR_pre`, resolves to 2 independent `vdist.dist` in `MLIR_post` even when `x + 0 -> x` is enabled!).
+6. Updates retaining correlation: `a = 0..4; b = a; a += 1; return a - b;` (plus coverage for `-=`, `*=`, `/=`)
 7. Vectors: literal `[a, 2]`, elementwise `+`/`-`, scalar `*`/`/`, dot product `[a, 1] * [b, 2]`, explicit componentwise re-preparation `v = [dist(a + 1), a];` and correlated `w = v + [1, 2];`
-8. Value-local failure `↯`: `return 1 / 0;`, `a = dist(u); return 1 / a;`, and unused failure dropped by DCE `z = 1 / 0; return 5;`
-9. Dead code & variable shadowing/reassignment: `x = dist(u); x = 5; return x;`
+8. Value-local failure `↯`: `return 1 / 0;`, `a = 0..4; return 1 / a;`, and unused failure dropped by DCE `z = 1 / 0; return 5;`
+9. Dead code & variable shadowing/reassignment: `x = 0..4; x = 5; return x;`
 
 ### Adversarial Negative Corpus (Wave 2 — must all return `REJECTED`)
 1. Broken independence (bogus CSE): merge two `vdist.dist` ops into one shared SSA value.

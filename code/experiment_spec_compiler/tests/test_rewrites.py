@@ -10,15 +10,15 @@ from tests.test_spine import POSITIVE_CORPUS
 
 
 _REWRITE_PROGRAMS: list[tuple[str, str]] = [
-    ("add_const_assoc", "a = dist(u); return (a + 1) + 2;"),
-    ("add_sub_cancel", "a = dist(u); return (a + 1) - 1;"),
-    ("sub_const_assoc", "a = dist(u); return (a - 1) - 2;"),
-    ("const_plus_sub", "a = dist(u); return 2 + (a - 1);"),
-    ("rational_const_combine", "a = dist(u); return (a + 0.5) + 0.25;"),
-    ("div_plus_zero", "a = dist(u); return (1 / a) + 0;"),
+    ("add_const_assoc", "a = 0..4; return (a + 1) + 2;"),
+    ("add_sub_cancel", "a = 0..4; return (a + 1) - 1;"),
+    ("sub_const_assoc", "a = 0..4; return (a - 1) - 2;"),
+    ("const_plus_sub", "a = 0..4; return 2 + (a - 1);"),
+    ("rational_const_combine", "a = 0..4; return (a + 0.5) + 0.25;"),
+    ("div_plus_zero", "a = 0..4; return (1 / a) + 0;"),
     ("div_zero_plus_zero", "return (1 / 0) + 0;"),
-    ("correlated_add_zero", "a = dist(u); b = a + 0; return b - a;"),
-    ("explicit_indep_identity", "a = dist(u); b = dist(a + 0); return b - a;"),
+    ("correlated_add_zero", "a = 0..4; b = a + 0; return b - a;"),
+    ("explicit_indep_identity", "a = 0..4; b = dist(a + 0); return b - a;"),
 ]
 
 
@@ -62,7 +62,7 @@ class Stage3RewriteTest(unittest.TestCase):
     def test_proven_rewrite_shapes(self) -> None:
         # (a + 1) + 2 -> a + 3
         c_assoc, res_assoc = self._compile_and_certify(
-            "a = dist(u); return (a + 1) + 2;", rewrites=True
+            "a = 0..4; return (a + 1) + 2;", rewrites=True
         )
         self.assertTrue(res_assoc.certified, res_assoc.message)
         self.assertIn("#vdist.rat<3, 1>", c_assoc.mlir_post)
@@ -72,17 +72,17 @@ class Stage3RewriteTest(unittest.TestCase):
 
         # (a + 1) - 1 -> a
         c_cancel, res_cancel = self._compile_and_certify(
-            "a = dist(u); return (a + 1) - 1;", rewrites=True
+            "a = 0..4; return (a + 1) - 1;", rewrites=True
         )
         self.assertTrue(res_cancel.certified, res_cancel.message)
         self.assertNotIn("vdist.add", c_cancel.mlir_post)
         self.assertNotIn("vdist.sub", c_cancel.mlir_post)
         self.assertNotIn("vdist.const", c_cancel.mlir_post)
-        self.assertEqual(c_cancel.mlir_post.count('vdist.dist "u"'), 1)
+        self.assertEqual(c_cancel.mlir_post.count('vdist.dist "0..4"'), 1)
 
         # (a - 1) - 2 -> a - 3
         c_sub_assoc, res_sub_assoc = self._compile_and_certify(
-            "a = dist(u); return (a - 1) - 2;", rewrites=True
+            "a = 0..4; return (a - 1) - 2;", rewrites=True
         )
         self.assertTrue(res_sub_assoc.certified, res_sub_assoc.message)
         self.assertIn("#vdist.rat<3, 1>", c_sub_assoc.mlir_post)
@@ -90,7 +90,7 @@ class Stage3RewriteTest(unittest.TestCase):
 
         # 2 + (a - 1) -> a + 1
         c_comm, res_comm = self._compile_and_certify(
-            "a = dist(u); return 2 + (a - 1);", rewrites=True
+            "a = 0..4; return 2 + (a - 1);", rewrites=True
         )
         self.assertTrue(res_comm.certified, res_comm.message)
         self.assertIn("#vdist.rat<1, 1>", c_comm.mlir_post)
@@ -99,7 +99,7 @@ class Stage3RewriteTest(unittest.TestCase):
 
         # (a + 0.5) + 0.25 -> a + 3/4
         c_rat, res_rat = self._compile_and_certify(
-            "a = dist(u); return (a + 0.5) + 0.25;", rewrites=True
+            "a = 0..4; return (a + 0.5) + 0.25;", rewrites=True
         )
         self.assertTrue(res_rat.certified, res_rat.message)
         self.assertIn("#vdist.rat<3, 4>", c_rat.mlir_post)
@@ -107,7 +107,7 @@ class Stage3RewriteTest(unittest.TestCase):
 
         # (1 / a) + 0 -> 1 / a
         c_div_id, res_div_id = self._compile_and_certify(
-            "a = dist(u); return (1 / a) + 0;", rewrites=True
+            "a = 0..4; return (1 / a) + 0;", rewrites=True
         )
         self.assertTrue(res_div_id.certified, res_div_id.message)
         self.assertNotIn("vdist.add", c_div_id.mlir_post)
@@ -123,7 +123,7 @@ class Stage3RewriteTest(unittest.TestCase):
 
     def test_explicit_indep_identity_preserves_independence_with_rewrites(self) -> None:
         c_indep, res_indep = self._compile_and_certify(
-            "a = dist(u); b = dist(a + 0); return b - a;",
+            "a = 0..4; b = dist(a + 0); return b - a;",
             rewrites=True,
             record_stages=True,
         )
@@ -137,10 +137,10 @@ class Stage3RewriteTest(unittest.TestCase):
 
         self.assertNotIn("vdist.instance", c_indep.mlir_post)
         self.assertNotIn("vdist.add", c_indep.mlir_post)
-        self.assertEqual(c_indep.mlir_post.count('vdist.dist "u"'), 2)
+        self.assertEqual(c_indep.mlir_post.count('vdist.dist "0..4"'), 2)
 
         c_corr, res_corr = self._compile_and_certify(
-            "a = dist(u); b = a + 0; return b - a;",
+            "a = 0..4; b = a + 0; return b - a;",
             rewrites=True,
         )
         self.assertTrue(res_corr.certified, res_corr.message)
@@ -148,19 +148,19 @@ class Stage3RewriteTest(unittest.TestCase):
         self.assertNotIn("vdist.instance", c_corr.mlir_pre)
         self.assertNotIn("vdist.instance", c_corr.mlir_post)
         self.assertNotIn("vdist.add", c_corr.mlir_post)
-        self.assertEqual(c_corr.mlir_post.count('vdist.dist "u"'), 1)
+        self.assertEqual(c_corr.mlir_post.count('vdist.dist "0..4"'), 1)
 
     def test_failure_erasing_rewrites_not_applied_and_rejected(self) -> None:
         # Both programs must keep failure-sensitive ops under rewrites=True and certify.
         c_mul, res_mul = self._compile_and_certify(
-            "a = dist(u); return 0 * (1 / a);", rewrites=True
+            "a = 0..4; return 0 * (1 / a);", rewrites=True
         )
         self.assertTrue(res_mul.certified, res_mul.message)
         self.assertIn("vdist.mul", c_mul.mlir_post)
         self.assertIn("vdist.div", c_mul.mlir_post)
 
         c_sub, res_sub = self._compile_and_certify(
-            "a = dist(u); return (1 / a) - (1 / a);", rewrites=True
+            "a = 0..4; return (1 / a) - (1 / a);", rewrites=True
         )
         self.assertTrue(res_sub.certified, res_sub.message)
         self.assertIn("vdist.sub", c_sub.mlir_post)
@@ -178,7 +178,7 @@ class Stage3RewriteTest(unittest.TestCase):
             "module {\n"
             "  func.func @main() -> !vdist.dist<!vdist.real> {\n"
             "    %0 = vdist.const #vdist.rat<0, 1> : !vdist.real\n"
-            '    %1 = vdist.dist "u" : !vdist.dist<!vdist.real>\n'
+            '    %1 = vdist.dist "0..4" : !vdist.dist<!vdist.real>\n'
             "    %2 = vdist.mul %0, %1 : !vdist.real, !vdist.dist<!vdist.real> -> !vdist.dist<!vdist.real>\n"
             "    vdist.return %2 : !vdist.dist<!vdist.real>\n"
             "  }\n"
