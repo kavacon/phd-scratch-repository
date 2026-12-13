@@ -11,7 +11,6 @@ from compiler.parser.grammar import (
     BinOp,
     Boolean,
     Call,
-    DistIndep,
     Distribution,
     Equals,
     ExprStmt,
@@ -25,10 +24,9 @@ from compiler.parser.grammar import (
     Return,
     Unassign,
     Variable,
-    Vector,
 )
 
-GRAMMARS = ("v1", "v2", "v3")  # resources/grammar_<name>.lark: each is a complete syntax, kept apart so an experiment picks its own
+GRAMMARS = ("v1", "v2")  # resources/grammar_<name>.lark: each is a complete syntax, kept apart so an experiment picks its own
 _parsers: Dict[str, Lark] = {}
 
 # The grammars sit in helper/resources, beside python/ and cpp/, so both can read the one definition of the language.
@@ -93,18 +91,6 @@ class _ToGrammar(Transformer):
 
     def sub_update(self, name, value):
         return Assign(str(name), BinOp("-", Variable(str(name)), value), inplace=True)
-
-    def mul_update(self, name, value):
-        return Assign(str(name), BinOp("*", Variable(str(name)), value), inplace=True)
-
-    def div_update(self, name, value):
-        return Assign(str(name), BinOp("/", Variable(str(name)), value), inplace=True)
-
-    def dist_indep(self, expr):
-        return DistIndep(expr)
-
-    def vector(self, *elements):
-        return Vector(tuple(elements))
 
     def amplify_update(self, name, predicate):
         return Amplify(str(name), predicate)

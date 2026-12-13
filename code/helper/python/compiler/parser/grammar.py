@@ -49,9 +49,9 @@ class Call(Node):
 @dataclass(frozen=True)
 class Assign(Node):
     """
-    `name = value;`. An in-place update (`x += e;`, `x -= e;`, `x *= e;`, or `x /= e;`) is the same assignment marked
-    `inplace`: its value is `x op e` with the target's previous version on the left, and the new version reuses that
-    version's register instead of getting one of its own.
+    `name = value;`. An in-place update (`x += e;` or `x -= e;`) is the same assignment marked `inplace`: its value is
+    `x + e` or `x - e` with the target's previous version on the left, and the new version reuses that version's
+    register instead of getting one of its own.
     """
     name: str
     value: Node
@@ -93,24 +93,12 @@ class ForLoop(Node):
 @dataclass(frozen=True)
 class Distribution(Node):
     """
-    `x = start..stop;` (grammar v2/v3): an equal superposition of the integers from start up to, not including, stop, read
+    `x = start..stop;` (grammar v2): an equal superposition of the integers from start up to, not including, stop, read
     in the language as a distribution over them. Bounds are constants for now, as a loop's are; a range one value wide
     is an ordinary definite value.
     """
     start: Node  # a Number
     stop: Node  # a Number, exclusive
-
-
-@dataclass(frozen=True)
-class DistIndep(Node):
-    """`dist(expr)` (grammar v3): explicit independent re-preparation carrying `expr`'s marginal law."""
-    expr: Node
-
-
-@dataclass(frozen=True)
-class Vector(Node):
-    """`[e1, ..., ek]` (grammar v3): non-empty tuple of scalar expressions."""
-    elements: Tuple[Node, ...]
 
 
 @dataclass(frozen=True)

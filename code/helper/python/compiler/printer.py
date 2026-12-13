@@ -6,7 +6,6 @@ from compiler.parser.grammar import (
     BinOp,
     Boolean,
     Call,
-    DistIndep,
     Distribution,
     ExprStmt,
     ForLoop,
@@ -18,7 +17,6 @@ from compiler.parser.grammar import (
     Return,
     Unassign,
     Variable,
-    Vector,
 )
 from compiler.parser.instructions import Alloc, Ctrl, Dist, EndCtrl, Free, ICtrl, IDist, IOp, Op, Reg, Scratch, Update
 
@@ -38,10 +36,6 @@ def _expr(node: Node, nested: bool = False) -> str:
         return "true" if node.value else "false"
     if isinstance(node, Distribution):
         return f"{_expr(node.start)}..{_expr(node.stop)}"
-    if isinstance(node, DistIndep):
-        return f"dist({_expr(node.expr)})"
-    if isinstance(node, Vector):
-        return f"[{', '.join(_expr(e) for e in node.elements)}]"
     if isinstance(node, Call):
         return f"{node.name}({', '.join(_expr(a) for a in node.args)})"
     if isinstance(node, Not):

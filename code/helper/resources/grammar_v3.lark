@@ -2,8 +2,10 @@
 // (`code/formalisation/isabelle/big_step_rv_semantics/Syntax.thy`): assignments, updates
 // (`+=`, `-=`, `*=`, `/=`), bare expression statements, return, uniform integer-range
 // distributions `start..stop`, explicit independent re-preparation `dist(expr)`, and
-// non-empty vectors `[e1, ..., ek]`. Control flow, comparisons, booleans, functions,
-// unassignment (`~=`), and amplification (`?=`) are intentionally absent here.
+// non-empty vectors `[e1, ..., ek]`. Read by `experiment_spec_compiler`'s local Lark
+// parser directly into exact `Fraction` literals (no general unary `-` on non-literals).
+// Control flow, comparisons, booleans, functions, unassignment (`~=`), and amplification
+// (`?=`) are intentionally absent here.
 
 start: statement* return_stmt
 
@@ -28,19 +30,19 @@ expr_statement: expr ";"
     | sum "+" product   -> add
     | sum "-" product   -> sub
 
-?product: unary
-        | product "*" unary -> mul
-        | product "/" unary -> div
+?product: atom
+        | product "*" atom -> mul
+        | product "/" atom -> div
 
-?unary: atom
-      | "-" unary -> neg
-
-?atom: NUMBER           -> number
+?atom: number
      | DISTRIBUTION     -> distribution
      | dist_indep
      | vector
      | NAME             -> variable
      | "(" expr ")"
+
+number: NUMBER          -> pos_number
+      | "-" NUMBER      -> neg_number
 
 dist_indep: "dist" "(" expr ")"
 vector: "[" expr ("," expr)* "]"

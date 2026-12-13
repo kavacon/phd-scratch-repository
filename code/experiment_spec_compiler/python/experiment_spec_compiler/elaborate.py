@@ -4,23 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from fractions import Fraction
+from pathlib import Path
+import re
 from typing import Literal, Union
 
+from lark import Lark, Transformer, v_args
 from lark.exceptions import LarkError
-
-from compiler.parser.grammar import (
-    Assign,
-    BinOp as ParserBinOp,
-    DistIndep,
-    Distribution,
-    ExprStmt,
-    Node,
-    Number,
-    Return,
-    Variable,
-    Vector,
-)
-from compiler.parser.parser import parse as parse_lark
 
 BinOp = Literal["add", "sub", "mul", "div"]
 
@@ -156,63 +145,91 @@ def type_of_op(op: BinOp, lhs: Ty, rhs: Ty) -> Ty:
 
 
 # ---------------------------------------------------------------------------
-# Lark Grammar v3 Bridge -> Syntax.thy AST
+# Local Lark v3 Parser -> Syntax.thy AST
 # ---------------------------------------------------------------------------
 
-_OP_MAP: dict[str, BinOp] = {"+": "add", "-": "sub", "*": "mul", "/": "div"}
+_GRAMMAR_PATH = (
+    Path(__file__).resolve().parents[3] / "helper" / "resources" / "grammar_v3.lark"
+)
+_PARSER: Lark | None = None
 
 
-def _from_parser_expr(node: Node) -> Expr:
-    if isinstance(node, Number):
-        return EReal(Fraction(str(node.value)))
-    if isinstance(node, Variable):
-        return EVar(node.name)
-    if isinstance(node, Distribution):
-        if not isinstance(node.start, Number) or not isinstance(node.stop, Number):
-            raise ParseError(f"distribution bounds must be integer literals: {node!r}")
-        return EDist(f"{int(node.start.value)}..{int(node.stop.value)}")
-    if isinstance(node, DistIndep):
-        return EDistIndep(_from_parser_expr(node.expr))
-    if isinstance(node, ParserBinOp):
-        op = _OP_MAP.get(node.op)
-        if op is None:
-            raise ParseError(f"unsupported binary operator {node.op!r} in Syntax.thy")
-        return EOp(op, _from_parser_expr(node.left), _from_parser_expr(node.right))
-    if isinstance(node, Vector):
-        if not node.elements:
-            raise ParseError("empty vector '[]' is forbidden")
-        return EVec(tuple(_from_parser_expr(elem) for elem in node.elements))
-    raise ParseError(f"unsupported expression node {type(node).__name__} in Syntax.thy")
+def _get_parser() -> Lark:
+    global _PARSER
+    if _PARSER is None:
+        _PARSER = Lark(_GRAMMAR_PATH.read_text(encoding="utf-8"), parser="lalr", start="start")
+    return _PARSER
 
 
-def _from_parser_stmt(node: Node) -> Stmt:
-    if isinstance(node, Assign):
-        if (
-            node.inplace
-            and isinstance(node.value, ParserBinOp)
-            and isinstance(node.value.left, Variable)
-            and node.value.left.name == node.name
-        ):
-            op = _OP_MAP.get(node.value.op)
-            if op is None:
-                raise ParseError(f"unsupported update operator {node.value.op!r} in Syntax.thy")
-            return SUpdate(node.name, op, _from_parser_expr(node.value.right))
-        return SAssign(node.name, _from_parser_expr(node.value))
-    if isinstance(node, ExprStmt):
-        return SExpr(_from_parser_expr(node.expr))
-    raise ParseError(f"unsupported statement node {type(node).__name__} in Syntax.thy")
+def _binary(op: BinOp):
+    def build(_self, lhs: Expr, rhs: Expr) -> EOp:
+        return EOp(op, lhs, rhs)
+
+    return build
+
+
+def _update(op: BinOp):
+    def build(_self, name, expr: Expr) -> SUpdate:
+        return SUpdate(str(name), op, expr)
+
+    return build
+
+
+@v_args(inline=True)
+class _ToSyntax(Transformer):
+    """Lark parse tree (``grammar_v3.lark``) -> exact ``Syntax.thy`` AST."""
+
+    add, sub, mul, div = _binary("add"), _binary("sub"), _binary("mul"), _binary("div")
+    add_update = _update("add")
+    sub_update = _update("sub")
+    mul_update = _update("mul")
+    div_update = _update("div")
+
+    def start(self, *items) -> Prog:
+        return Prog(tuple(items[:-1]), items[-1])
+
+    def assignment(self, name, expr: Expr) -> SAssign:
+        return SAssign(str(name), expr)
+
+    def expr_statement(self, expr: Expr) -> SExpr:
+        return SExpr(expr)
+
+    def return_stmt(self, expr: Expr) -> Expr:
+        return expr
+
+    def pos_number(self, text) -> EReal:
+        return EReal(Fraction(str(text)))
+
+    def neg_number(self, text) -> EReal:
+        return EReal(-Fraction(str(text)))
+
+    def distribution(self, text) -> EDist:
+        match = re.fullmatch(r"(-?\d+)\s*\.\.\s*(-?\d+)", str(text))
+        if match is None:
+            raise ValueError(f"invalid distribution range: {text!r}")
+        start, stop = (int(bound) for bound in match.groups())
+        if start >= stop:
+            raise ValueError(
+                f"a distribution needs at least one value, but {start}..{stop} has none"
+            )
+        return EDist(f"{start}..{stop}")
+
+    def dist_indep(self, expr: Expr) -> EDistIndep:
+        return EDistIndep(expr)
+
+    def vector(self, *elems: Expr) -> EVec:
+        return EVec(tuple(elems))
+
+    def variable(self, name) -> EVar:
+        return EVar(str(name))
 
 
 def parse(source: str) -> Prog:
     """Parse ``source`` with ``grammar_v3.lark`` into the exact ``Syntax.thy`` AST."""
     try:
-        nodes = parse_lark(source, grammar="v3")
+        return _ToSyntax().transform(_get_parser().parse(source))
     except (LarkError, ValueError) as exc:
         raise ParseError(str(exc)) from exc
-    if not nodes or not isinstance(nodes[-1], Return):
-        raise ParseError("program must end with 'return <expr>;'")
-    stmts = tuple(_from_parser_stmt(stmt) for stmt in nodes[:-1])
-    return Prog(stmts, _from_parser_expr(nodes[-1].value))
 
 
 # ---------------------------------------------------------------------------

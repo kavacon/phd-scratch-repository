@@ -22,7 +22,7 @@ Any change to the surface syntax, `Value-dist` MLIR dialect, S-expression schema
 
 ## 1. Surface Syntax (Shared Lark `grammar_v3.lark` for `Syntax.thy`)
 
-The frontend reads source via `code/helper/python/compiler/parser/parser.py` (`parse(..., grammar="v3")`) backed by `code/helper/resources/grammar_v3.lark`, matching the shared Lark grammar conventions of `grammar_v1.lark` and `grammar_v2.lark` narrowed to the core formalised in `code/formalisation/isabelle/big_step_rv_semantics/Syntax.thy`:
+The frontend reads source using a local Lark LALR(1) parser and transformer in `experiment_spec_compiler/elaborate.py` backed by `code/helper/resources/grammar_v3.lark`, matching the conventions of `grammar_v1.lark` and `grammar_v2.lark` narrowed to the formalised core in `code/formalisation/isabelle/big_step_rv_semantics/Syntax.thy`:
 
 ```text
 start          ::= statement* return_stmt
@@ -31,23 +31,25 @@ statement      ::= NAME "=" expr ";"                               -> SAssign
                  | expr ";"                                        -> SExpr
 return_stmt    ::= "return" expr ";"                               -> PReturn
 expr           ::= sum
-unary          ::= atom | "-" unary
-atom           ::= NUMBER                                          -> EReal (exact rational)
+product        ::= atom | product ("*" | "/") atom
+atom           ::= number
                  | DISTRIBUTION                                    -> EDist "<start>..<stop>"
                  | "dist" "(" expr ")"                             -> EDistIndep expr
                  | "[" expr ("," expr)* "]"                        -> EVec (non-empty)
                  | NAME                                            -> EVar
                  | "(" expr ")"
+number         ::= NUMBER                                          -> EReal (exact Fraction)
+                 | "-" NUMBER                                      -> EReal (negative exact Fraction)
 ```
 
 - **Lexical & distribution rules:**
   - `NAME`: `CNAME` (`[a-zA-Z_][a-zA-Z0-9_]*`), excluding reserved keywords `dist` and `return`.
-  - `NUMBER`: integer (`0`, `42`) or decimal (`1.5` = `3/2`), represented exactly as reduced rational `(num, den)` with `den > 0`. Unary `-` parses `-1.5` as negative rational and `-expr` as `EOp Sub (EReal 0) expr`.
-  - `DISTRIBUTION`: `SIGNED_INT WS? ".." WS? SIGNED_INT` (e.g. `0..4`, `0..8`, `-2..3`), representing the uniform discrete probability law over integers `[start, stop)` with `start < stop` (validated in `_ToGrammar.distribution`; invalid ranges such as `3..3`, `4..0`, or non-integer bounds `0..1.5` raise `ParseError`). Maps to `EDist("<start>..<stop>")` (`TScalar TDist`).
+  - `number`: standard Lark `common.NUMBER` (`0`, `42`, `1.5`, `.5`, `1.`, `1e-6`, etc.) with optional leading literal `-`, parsed directly via `Fraction(str(text))` without IEEE-754 `float` conversion and emitted as reduced rational `(num, den)` with `den > 0`. General unary `-` on non-literals (`-a`, `-(a + 1)`, `-[1, 2]`) is excluded to match `Syntax.thy` directly (write `0 - a` or `(-1) * v` instead).
+  - `DISTRIBUTION.2`: `SIGNED_INT WS? ".." WS? SIGNED_INT` (higher lexer priority than `NUMBER`/`-` so `0..4` does not lex as `0.` and `-2..3` lexes cleanly), representing the uniform discrete probability law over integers `[start, stop)` with `start < stop` (validated in `_ToSyntax.distribution`; invalid ranges such as `3..3`, `4..0`, or non-integer bounds `0..1.5` raise `ParseError`). Maps to `EDist("<start>..<stop>")` (`TScalar TDist`).
   - `dist(expr)`: unconditionally parses as `EDistIndep(expr)` (no lexical `bound_vars` overload), type-checked under `T_Dist_Indep` (`expr` must have type `TScalar TDist`, returning `TScalar TDist`).
-  - Operator precedence: unary `-` > `*`, `/` (left-assoc) > `+`, `-` (left-assoc).
+  - Operator precedence: `*`, `/` (left-assoc) > `+`, `-` (left-assoc).
   - Whitespace and `//` line comments (`COMMENT: "//" /[^\n]*/`) are ignored.
-  - **Reject anything outside `Syntax.thy` / `grammar_v3.lark`** (no `if`, `for`, `while`, `function`, `?=`, `~=`, comparisons, booleans, or empty vectors `[]`).
+  - **Reject anything outside `Syntax.thy` / `grammar_v3.lark`** (no unary `-expr`, `if`, `for`, `while`, `function`, `?=`, `~=`, comparisons, booleans, or empty vectors `[]`).
 - **Symbolic distributions:** `start..stop` (`EDist("<start>..<stop>")`) names an abstract real probability law interpreted uniformly in any valid `law_env :: string => real measure` satisfying `∀k. is_real_law (law_env k)`.
 
 ### Elaboration Correlation & Explicit Re-preparation Semantics (`BigStep.thy` faithful)

@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
+from fractions import Fraction
 import unittest
-
-from compiler.parser.parser import parse as parse_lark
-from compiler.printer import unparse
 
 from experiment_spec_compiler.elaborate import (
     EDist,
     EDistIndep,
+    EReal,
     EVar,
     ElaborationError,
     ParseError,
@@ -154,7 +153,41 @@ class SpineCorpusTest(unittest.TestCase):
         prog_indep_range = parse("// comment\nb = dist(0..4); // trailing\nreturn b;")
         self.assertEqual(prog_indep_range.stmts[0].expr, EDistIndep(EDist("0..4")))
 
+        # Standard Lark NUMBER forms parse directly to exact Fraction without float loss
+        for literal, expected in (
+            ("1.5", Fraction(3, 2)),
+            ("-1.5", Fraction(-3, 2)),
+            (".5", Fraction(1, 2)),
+            ("-.5", Fraction(-1, 2)),
+            ("1.", Fraction(1, 1)),
+            ("0.1", Fraction(1, 10)),
+            ("1e-6", Fraction(1, 1_000_000)),
+            ("0.1234567890123456789", Fraction("0.1234567890123456789")),
+        ):
+            with self.subTest(literal=literal):
+                self.assertEqual(parse(f"return {literal};").ret, EReal(expected))
+
+        # Signed literals and arithmetic with inline DISTRIBUTION expressions
+        for src in (
+            "return 2 - -3;",
+            "a = 0..4; return a * -2;",
+            "x = 2; return x-1;",
+            "return 0..4 + 1;",
+            "return 0..4 - 0..4;",
+            "return 2 * (0..4);",
+        ):
+            with self.subTest(src=src):
+                compiled = compile_program(src)
+                self.assertEqual(
+                    certify(compiled.elaboration.prog, compiled.mlir_pre, compiled.mlir_post).message,
+                    "CERTIFIED",
+                )
+
+        # General unary '-' on non-literals is excluded to match Syntax.thy directly
         for bad_syntax in (
+            "a = 0..4; return -a;",
+            "return -(1 + 2);",
+            "return -[1, 2];",
             "a = 3..3; return a;",
             "a = 4..0; return a;",
             "a = 0..1.5; return a;",
@@ -179,18 +212,6 @@ class SpineCorpusTest(unittest.TestCase):
             with self.subTest(source=bad_source):
                 with self.assertRaises(ElaborationError):
                     compile_program(bad_source)
-
-        roundtrip_src = (
-            "a = 0..4;\n"
-            "b = dist(a + 1);\n"
-            "v = [a, 2];\n"
-            "a *= 2;\n"
-            "a /= 3;\n"
-            "return b - a;"
-        )
-        printed = unparse(parse_lark(roundtrip_src, "v3"))
-        self.assertEqual(printed, roundtrip_src)
-        self.assertEqual(parse(printed), parse(roundtrip_src))
 
     def test_positive_corpus_certify(self) -> None:
         try:
