@@ -2,7 +2,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 BIGSTEP_DIR="$REPO_ROOT/code/formalisation/isabelle/big_step_rv_semantics"
 OUT_DIR="$REPO_ROOT/code/build/experiment_spec_compiler"
 OUT_BIN="$OUT_DIR/spec-validator"
