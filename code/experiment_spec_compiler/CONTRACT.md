@@ -65,6 +65,15 @@ number         ::= NUMBER                                          -> EReal (exa
 - `return e;` (`PReturn`):
   - Scalar expression `e` returned via `vdist.return` (no `vdist.instance`).
 
+### Numeric Literal Representation & Native Parsing Trade-off
+
+- **Decision:** Keep exact `Fraction(str(text))` conversion in Python (`elaborate.py`) emitting reduced integer pairs `#vdist.rat<num, den>` in MLIR and `(rat num den)` in S-expressions. Stock MLIR has no built-in exact rational or unbounded real attribute, and `#vdist.rat` also represents folded non-terminating rationals (e.g., `1 / 3 -> #vdist.rat<1, 3>`) without IEEE-754 rounding.
+- **TCB note:** `Fraction(str(text))` sits in the thin frontend TCB alongside Lark and `xDSL` because both `MLIR_pre` emission and `<ast-prog>` serialisation share `parse()`. Removing it from the TCB would require passing raw numeric lexemes to Isabelle/SML (`(real_lit "<text>")`) and verifying decimal/scientific-to-`rat` conversion inside Isabelle (`DistIR.thy`).
+- **What native MLIR literal parsing would require:** Passing numeric lexemes directly to MLIR's `AsmParser` without Python conversion requires committing the pre-circuit IR to stock fixed-width integer (`i32`/`i64` via `APInt`) or IEEE float (`f32`/`f64` via `APFloat`) attributes, plus:
+  1. Minor syntax normalisation for `.5` / `1.` (MLIR `FloatAttr` expects digits on both sides of `.`),
+  2. Scaling/quantisation (or a custom attribute) if **fixed-point** quantum arithmetic is used, since stock MLIR has no built-in fixed-point literal attribute, and
+  3. Updating the formal Isabelle semantics (`SemanticDomains.thy`/`BigStep.thy`) and validator (`Validator.thy`/`cli_main.sml`) to model fixed-width wrapping/rounding directly (currently deferred to `S3` circuit lowering).
+
 ---
 
 ## 2. `Value-dist` MLIR Dialect (`vdist`)
