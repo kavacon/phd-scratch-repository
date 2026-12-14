@@ -21,8 +21,14 @@ lemma take_while_len: "length (snd (take_while P xs)) \<le> length xs"
 lemma take_while_append:
   assumes "\<forall>c \<in> set xs. P c" "ys = [] \<or> \<not> P (hd ys)"
   shows "take_while P (xs @ ys) = (xs, ys)"
-  using assms
-  by (induction xs; cases ys) auto
+  using assms(1)
+proof (induction xs)
+  case Nil
+  with assms(2) show ?case by (cases ys) simp_all
+next
+  case (Cons a xs)
+  then show ?case by simp
+qed
 
 lemma digit_val_digit_char[simp]: "d < 10 \<Longrightarrow> digit_val (digit_char d) = d"
   by (simp add: digit_val_def digit_char_def)
@@ -33,6 +39,30 @@ lemma is_digit_digit_char[simp]: "d < 10 \<Longrightarrow> is_digit_char (digit_
 lemma hex_val_hex_char[simp]: "d < 16 \<Longrightarrow> hex_val (hex_char d) = Some d"
   by (auto simp: hex_val_def hex_char_def Let_def)
 
+lemma char_neqI: "(of_char a :: nat) \<noteq> of_char b \<Longrightarrow> a \<noteq> b"
+  by auto
+
+lemma special_chars_distinct[simp]:
+  "quote_ch \<noteq> bslash_ch" "quote_ch \<noteq> nl_ch" "quote_ch \<noteq> tab_ch" "quote_ch \<noteq> cr_ch"
+  "bslash_ch \<noteq> nl_ch" "bslash_ch \<noteq> tab_ch" "bslash_ch \<noteq> cr_ch"
+  "nl_ch \<noteq> tab_ch" "nl_ch \<noteq> cr_ch" "tab_ch \<noteq> cr_ch"
+  "quote_ch \<noteq> CHR ''n''" "quote_ch \<noteq> CHR ''t''" "quote_ch \<noteq> CHR ''r''"
+  "bslash_ch \<noteq> CHR ''n''" "bslash_ch \<noteq> CHR ''t''" "bslash_ch \<noteq> CHR ''r''"
+  "CHR ''n'' \<noteq> quote_ch" "CHR ''t'' \<noteq> quote_ch" "CHR ''r'' \<noteq> quote_ch"
+  "CHR ''n'' \<noteq> bslash_ch" "CHR ''t'' \<noteq> bslash_ch" "CHR ''r'' \<noteq> bslash_ch"
+  "nl_ch \<noteq> quote_ch" "tab_ch \<noteq> quote_ch" "cr_ch \<noteq> quote_ch"
+  "nl_ch \<noteq> bslash_ch" "tab_ch \<noteq> bslash_ch" "cr_ch \<noteq> bslash_ch"
+  "bslash_ch \<noteq> quote_ch"
+  "quote_ch \<noteq> CHR ''%''" "quote_ch \<noteq> CHR ''-''" "quote_ch \<noteq> CHR ''/''"
+  "CHR ''%'' \<noteq> quote_ch" "CHR ''-'' \<noteq> quote_ch" "CHR ''/'' \<noteq> quote_ch"
+  by (rule char_neqI, simp add: quote_ch_def bslash_ch_def nl_ch_def tab_ch_def cr_ch_def of_char_of)+
+
+lemma special_chars_printable[simp]:
+  "is_printable_ascii quote_ch" "is_printable_ascii bslash_ch"
+  "\<not> is_printable_ascii nl_ch" "\<not> is_printable_ascii tab_ch" "\<not> is_printable_ascii cr_ch"
+  by (simp_all add: quote_ch_def bslash_ch_def nl_ch_def tab_ch_def cr_ch_def
+      is_printable_ascii_def of_char_of)
+
 lemma hex_char_not_special:
   assumes "d < 16"
   shows "hex_char d \<noteq> quote_ch"
@@ -42,16 +72,17 @@ lemma hex_char_not_special:
     and "hex_char d \<noteq> CHR ''r''"
 proof -
   have lt: "(of_char (hex_char d) :: nat) = (if d < 10 then 48 + d else 87 + d)"
-    using assms by (simp add: hex_char_def)
-  have q: "(of_char quote_ch :: nat) = 34"
-   and b: "(of_char bslash_ch :: nat) = 92"
-   and n: "(of_char (CHR ''n'') :: nat) = 110"
-   and t: "(of_char (CHR ''t'') :: nat) = 116"
-   and r: "(of_char (CHR ''r'') :: nat) = 114"
-    by (simp_all add: quote_ch_def bslash_ch_def)
-  show "hex_char d \<noteq> quote_ch" "hex_char d \<noteq> bslash_ch"
-       "hex_char d \<noteq> CHR ''n''" "hex_char d \<noteq> CHR ''t''" "hex_char d \<noteq> CHR ''r''"
-    using assms lt q b n t r by (auto simp: of_char_eq_iff[symmetric])
+    using assms by (simp add: hex_char_def of_char_of)
+  show "hex_char d \<noteq> quote_ch"
+    using assms lt by (intro char_neqI) (cases "d < 10"; simp add: quote_ch_def of_char_of)
+  show "hex_char d \<noteq> bslash_ch"
+    using assms lt by (intro char_neqI) (cases "d < 10"; simp add: bslash_ch_def of_char_of)
+  show "hex_char d \<noteq> CHR ''n''"
+    using assms lt by (intro char_neqI) (cases "d < 10"; simp add: of_char_of)
+  show "hex_char d \<noteq> CHR ''t''"
+    using assms lt by (intro char_neqI) (cases "d < 10"; simp add: of_char_of)
+  show "hex_char d \<noteq> CHR ''r''"
+    using assms lt by (intro char_neqI) (cases "d < 10"; simp add: of_char_of)
 qed
 
 lemma print_nat_pos_nonempty: "n > 0 \<Longrightarrow> print_nat_pos n \<noteq> []"
@@ -64,7 +95,13 @@ lemma print_nat_nonempty[simp]: "print_nat n \<noteq> []"
   by (auto simp: print_nat_def print_nat_pos_nonempty)
 
 lemma print_nat_digits: "\<forall>c \<in> set (print_nat n). is_digit_char c"
-  by (auto simp: print_nat_def print_nat_pos_digits is_digit_char_def)
+proof (cases "n = 0")
+  case True
+  then show ?thesis by (simp add: print_nat_def is_digit_char_def)
+next
+  case False
+  then show ?thesis by (simp add: print_nat_def print_nat_pos_digits)
+qed
 
 lemma nat_of_digits_snoc[simp]:
   "nat_of_digits (xs @ [c]) = nat_of_digits xs * 10 + digit_val c"
@@ -91,53 +128,69 @@ qed
 
 lemma nat_of_digits_print_nat[simp]:
   "nat_of_digits (print_nat n) = n"
-  by (auto simp: print_nat_def nat_of_digits_def digit_val_def)
+proof (cases "n = 0")
+  case True
+  then show ?thesis by (simp add: print_nat_def nat_of_digits_def digit_val_def)
+next
+  case False
+  then show ?thesis by (simp add: print_nat_def)
+qed
 
 lemma lex_string_body_len:
   "lex_string_body cs = Some (s, rest) \<Longrightarrow> length rest < length cs"
-proof (induction cs arbitrary: s rest rule: lex_string_body.induct)
-  case 1
-  then show ?case by simp
-next
-  case (2 c cs)
+proof (induction cs arbitrary: s rest rule: length_induct)
+  case (1 cs)
   show ?case
-  proof (cases "c = quote_ch")
-    case True
-    with "2.prems" show ?thesis by simp
+  proof (cases cs)
+    case Nil
+    with "1.prems" show ?thesis by simp
   next
-    case False
+    case (Cons c cs1)
     show ?thesis
-    proof (cases "c = bslash_ch")
+    proof (cases "c = quote_ch")
       case True
-      note IH = "2.IH"(2-7)[OF False True]
+      with Cons "1.prems" show ?thesis by simp
+    next
+      case False
       show ?thesis
-      proof (cases cs)
-        case Nil
-        with False True "2.prems" show ?thesis by simp
-      next
-        case (Cons e cs')
+      proof (cases "c = bslash_ch")
+        case True
         show ?thesis
-        proof (cases "e = quote_ch \<or> e = bslash_ch \<or> e = CHR ''n'' \<or> e = CHR ''t'' \<or> e = CHR ''r''")
-          case True_e: True
-          with False True Cons "2.prems" IH show ?thesis
-            by (auto split: if_splits)
+        proof (cases cs1)
+          case Nil
+          with Cons False True "1.prems" show ?thesis by simp
         next
-          case False_e: False
+          case (Cons e cs2)
           show ?thesis
-          proof (cases cs')
-            case Nil
-            with False True Cons False_e "2.prems" show ?thesis by simp
+          proof (cases "e = quote_ch \<or> e = bslash_ch \<or> e = CHR ''n'' \<or> e = CHR ''t'' \<or> e = CHR ''r''")
+            case True_e: True
+            from "1.prems" \<open>cs = c # cs1\<close> \<open>cs1 = e # cs2\<close>
+            have lsb: "lex_string_body (c # e # cs2) = Some (s, rest)" by simp
+            from lsb False True True_e "1.IH"[rule_format, of cs2] \<open>cs = c # cs1\<close> \<open>cs1 = e # cs2\<close>
+            show ?thesis by (auto split: if_splits)
           next
-            case (Cons e2 cs'')
-            with False True Cons False_e "2.prems" IH show ?thesis
-              by (auto split: option.splits)
+            case False_e: False
+            show ?thesis
+            proof (cases cs2)
+              case Nil
+              from "1.prems" \<open>cs = c # cs1\<close> \<open>cs1 = e # cs2\<close> Nil False True False_e
+              show ?thesis by simp
+            next
+              case (Cons e2 cs3)
+              from "1.prems" \<open>cs = c # cs1\<close> \<open>cs1 = e # cs2\<close> Cons
+              have lsb: "lex_string_body (c # e # e2 # cs3) = Some (s, rest)" by simp
+              from lsb False True False_e "1.IH"[rule_format, of cs3] \<open>cs = c # cs1\<close> \<open>cs1 = e # cs2\<close> Cons
+              show ?thesis by (auto split: option.splits)
+            qed
           qed
         qed
+      next
+        case False_bs: False
+        from "1.prems" \<open>cs = c # cs1\<close>
+        have lsb: "lex_string_body (c # cs1) = Some (s, rest)" by simp
+        from lsb False False_bs "1.IH"[rule_format, of cs1] \<open>cs = c # cs1\<close>
+        show ?thesis by (auto split: if_splits)
       qed
-    next
-      case False_bs: False
-      with False "2.prems" show ?thesis
-        by (auto split: if_splits)
     qed
   qed
 qed
@@ -162,23 +215,23 @@ proof -
   proof cases
     case Q
     then show ?thesis
-      by (simp add: escape_mlir_char_def quote_ch_def bslash_ch_def)
+      by (simp add: escape_mlir_char_def)
   next
     case B
     then show ?thesis
-      by (simp add: escape_mlir_char_def quote_ch_def bslash_ch_def)
+      by (simp add: escape_mlir_char_def)
   next
     case N
     then show ?thesis
-      by (simp add: escape_mlir_char_def quote_ch_def bslash_ch_def nl_ch_def)
+      by (simp add: escape_mlir_char_def)
   next
     case T
     then show ?thesis
-      by (simp add: escape_mlir_char_def quote_ch_def bslash_ch_def tab_ch_def)
+      by (simp add: escape_mlir_char_def)
   next
     case R
     then show ?thesis
-      by (simp add: escape_mlir_char_def quote_ch_def bslash_ch_def cr_ch_def)
+      by (simp add: escape_mlir_char_def)
   next
     case P
     then show ?thesis
@@ -193,8 +246,7 @@ proof -
       then show ?thesis by simp
     qed
     from H lt1 lt2 show ?thesis
-      by (simp add: escape_mlir_char_def hex_char_not_special eq_c
-          quote_ch_def bslash_ch_def)
+      by (simp add: escape_mlir_char_def hex_char_not_special eq_c)
   qed
 qed
 
@@ -239,30 +291,51 @@ next
       apply (intro if_cong refl)
       subgoal using Suc.IH[OF len_n len_m] .
       subgoal
-        apply (cases cs')
-         apply simp
-        using Suc.IH[OF take_sub[of "\<lambda>x. x \<noteq> nl_ch"]] take_while_len[of "\<lambda>x. x \<noteq> nl_ch"]
-        apply (auto simp: len_n len_m)
-        done
+      proof (cases cs')
+        case Nil
+        then show ?thesis by simp
+      next
+        case (Cons c2 cs'')
+        have l1: "length (snd (take_while (\<lambda>x. x \<noteq> nl_ch) cs'')) \<le> n"
+         and l2: "length (snd (take_while (\<lambda>x. x \<noteq> nl_ch) cs'')) \<le> m'"
+          using take_while_len[of "\<lambda>x. x \<noteq> nl_ch" cs''] len_n len_m Cons by simp_all
+        show ?thesis
+          using Cons Suc.IH[OF l1 l2] by simp
+      qed
       subgoal using Suc.IH[OF len_n len_m] by simp
       subgoal
-        apply (cases cs')
-         apply simp
-        using Suc.IH[OF len_n len_m] Suc.IH[of _ n m'] len_n len_m
-        apply auto
-        done
+      proof (cases cs')
+        case Nil
+        then show ?thesis using Suc.IH[of "[]" m'] by simp
+      next
+        case (Cons c2 cs'')
+        have l1: "length cs'' \<le> n" and l2: "length cs'' \<le> m'"
+          using len_n len_m Cons by simp_all
+        show ?thesis
+          using Cons Suc.IH[OF len_n len_m] Suc.IH[OF l1 l2] by simp
+      qed
       subgoal
-        using Suc.IH take_sub[of is_ssa_char]
-        by (auto split: prod.splits)
+        using Suc.IH[OF take_sub[of is_ssa_char, THEN conjunct1]
+                        take_sub[of is_ssa_char, THEN conjunct2]]
+        by (cases "take_while is_ssa_char cs'") simp_all
       subgoal
-        using Suc.IH str_sub
-        by (auto split: option.splits prod.splits)
+      proof (cases "lex_string_body cs'")
+        case None
+        then show ?thesis by simp
+      next
+        case (Some p)
+        then obtain s r where sr: "lex_string_body cs' = Some (s, r)" by (cases p) auto
+        from str_sub[OF sr] have l1: "length r \<le> n" and l2: "length r \<le> m'" by blast+
+        show ?thesis using sr Suc.IH[OF l1 l2] by simp
+      qed
       subgoal
-        using Suc.IH take_sub[of is_digit_char]
-        by (auto split: prod.splits)
+        using Suc.IH[OF take_sub[of is_digit_char, THEN conjunct1]
+                        take_sub[of is_digit_char, THEN conjunct2]]
+        by (cases "take_while is_digit_char cs'") simp_all
       subgoal
-        using Suc.IH take_sub[of is_ident_char]
-        by (auto split: prod.splits)
+        using Suc.IH[OF take_sub[of is_ident_char, THEN conjunct1]
+                        take_sub[of is_ident_char, THEN conjunct2]]
+        by (cases "take_while is_ident_char cs'") simp_all
       done
   qed
 qed
@@ -279,7 +352,31 @@ lemma lex_mlir_ws_str:
   "\<forall>c \<in> set ws. is_ws_char c \<Longrightarrow> lex_mlir (ws @ cs) = lex_mlir cs"
   by (induction ws) (simp_all add: lex_mlir_ws)
 
-lemma is_punct_char_simps[simp]:
+lemma lex_char_concrete[simp]:
+  "is_ws_char (CHR '' '')"
+  "is_ws_char tab_ch"
+  "is_ws_char nl_ch"
+  "is_ws_char cr_ch"
+  "\<not> is_ws_char (CHR ''/'')"
+  "\<not> is_ws_char (CHR ''-'')"
+  "\<not> is_ws_char (CHR ''>'')"
+  "\<not> is_ws_char (CHR ''%'')"
+  "\<not> is_ws_char quote_ch"
+  "\<not> is_digit_char (CHR ''-'')"
+  "\<not> is_digit_char (CHR ''%'')"
+  "\<not> is_digit_char (CHR ''/'')"
+  "\<not> is_digit_char quote_ch"
+  "\<not> is_digit_char (CHR '' '')"
+  "\<not> is_digit_char (CHR '','')"
+  "\<not> is_digit_char (CHR ''>'')"
+  "\<not> is_digit_char (CHR ''}'' )"
+  "\<not> is_digit_char (CHR '')'' )"
+  "\<not> is_digit_char (CHR '':'' )"
+  "\<not> is_digit_char (CHR ''='' )"
+  "\<not> is_punct_char (CHR ''-'')"
+  "\<not> is_punct_char (CHR ''%'')"
+  "\<not> is_punct_char (CHR ''/'')"
+  "\<not> is_punct_char quote_ch"
   "is_punct_char (CHR ''('')"
   "is_punct_char (CHR '')'')"
   "is_punct_char (CHR ''{'')"
@@ -291,21 +388,59 @@ lemma is_punct_char_simps[simp]:
   "is_punct_char (CHR ''='')"
   "is_punct_char (CHR ''!'')"
   "is_punct_char (CHR ''#'')"
-  by (simp_all add: is_punct_char_def)
+  "\<not> is_ident_char (CHR '' '')"
+  "\<not> is_ident_char nl_ch"
+  "\<not> is_ident_char (CHR '','')"
+  "\<not> is_ident_char (CHR '')'')"
+  "\<not> is_ident_char (CHR ''>'')"
+  "\<not> is_ident_char (CHR ''<'')"
+  "\<not> is_ident_char (CHR '':'' )"
+  "\<not> is_ident_char (CHR ''='' )"
+  "\<not> is_ident_char (CHR ''}'' )"
+  "\<not> is_ssa_char (CHR '' '')"
+  "\<not> is_ssa_char nl_ch"
+  "\<not> is_ssa_char (CHR '','')"
+  "\<not> is_ssa_char (CHR '')'')"
+  "\<not> is_ssa_char (CHR ''='')"
+  unfolding is_ws_char_def tab_ch_def nl_ch_def cr_ch_def quote_ch_def
+    is_punct_char_def is_digit_char_def is_ssa_char_def is_ident_char_def is_alpha_char_def
+  by (simp_all add: of_char_of of_char_eq_iff[where 'a=nat, symmetric])
+
+lemma lex_punct_disj:
+  "is_punct_char c \<Longrightarrow> \<not> is_ws_char c \<and> c \<noteq> CHR ''/'' \<and> c \<noteq> CHR ''-'' \<and> c \<noteq> CHR ''%'' \<and> c \<noteq> quote_ch"
+  unfolding is_punct_char_def is_ws_char_def tab_ch_def nl_ch_def cr_ch_def quote_ch_def
+  by (auto simp: of_char_of of_char_eq_iff[where 'a=nat, symmetric])
+
+lemma lex_digit_disj:
+  "is_digit_char c \<Longrightarrow> \<not> is_ws_char c \<and> \<not> is_punct_char c \<and> c \<noteq> CHR ''/'' \<and> c \<noteq> CHR ''-'' \<and> c \<noteq> CHR ''%'' \<and> c \<noteq> quote_ch"
+  unfolding is_digit_char_def is_punct_char_def is_ws_char_def tab_ch_def nl_ch_def cr_ch_def quote_ch_def
+  by (auto simp: of_char_of of_char_eq_iff[where 'a=nat, symmetric])
+
+lemma lex_ident_disj:
+  "is_ident_start c \<Longrightarrow> \<not> is_ws_char c \<and> \<not> is_digit_char c \<and> \<not> is_punct_char c \<and> c \<noteq> CHR ''/'' \<and> c \<noteq> CHR ''-'' \<and> c \<noteq> CHR ''%'' \<and> c \<noteq> quote_ch"
+  unfolding is_ident_start_def is_alpha_char_def is_digit_char_def is_punct_char_def is_ws_char_def
+    tab_ch_def nl_ch_def cr_ch_def quote_ch_def
+  by (auto simp: of_char_of of_char_eq_iff[where 'a=nat, symmetric])
 
 lemma lex_mlir_char_tok:
   assumes "is_punct_char c"
   shows "lex_mlir (c # cs) = map_option (Cons (MTPunct c)) (lex_mlir cs)"
-  using assms
-  by (simp add: lex_mlir_def is_punct_char_def is_ws_char_def tab_ch_def nl_ch_def cr_ch_def)
+proof -
+  have "lex_mlir_aux (Suc (length cs)) (c # cs) =
+        map_option (Cons (MTPunct c)) (lex_mlir_aux (length cs) cs)"
+    using assms lex_punct_disj[OF assms] by simp
+  then show ?thesis by (simp add: lex_mlir_def)
+qed
 
 lemma lex_mlir_arrow:
   "lex_mlir (''->'' @ cs) = map_option (Cons MTArrow) (lex_mlir cs)"
 proof -
   have "lex_mlir_aux (length cs) cs = lex_mlir_aux (Suc (length cs)) cs"
     by (rule lex_mlir_aux_indep) simp_all
-  then show ?thesis
-    by (simp add: lex_mlir_def is_punct_char_def is_ws_char_def tab_ch_def nl_ch_def cr_ch_def)
+  moreover have "lex_mlir_aux (Suc (Suc (length cs))) (CHR ''-'' # CHR ''>'' # cs) =
+                 map_option (Cons MTArrow) (lex_mlir_aux (Suc (length cs)) cs)"
+    by simp
+  ultimately show ?thesis by (simp add: lex_mlir_def)
 qed
 
 lemma lex_mlir_minus:
@@ -313,14 +448,14 @@ lemma lex_mlir_minus:
    lex_mlir (''-'' @ cs) = map_option (Cons MTMinus) (lex_mlir cs)"
 proof (cases cs)
   case Nil
-  then show ?thesis by (simp add: lex_mlir_def is_punct_char_def is_ws_char_def tab_ch_def nl_ch_def cr_ch_def)
+  then show ?thesis by (simp add: lex_mlir_def)
 next
   case (Cons c cs')
   assume "cs = [] \<or> hd cs \<noteq> CHR ''>''"
   with Cons have ne: "c \<noteq> CHR ''>''" by simp
   have eq1: "lex_mlir_aux (Suc (Suc (length cs'))) (CHR ''-'' # c # cs') =
              map_option (Cons MTMinus) (lex_mlir_aux (Suc (length cs')) (c # cs'))"
-    using ne by (simp add: is_punct_char_def is_ws_char_def tab_ch_def nl_ch_def cr_ch_def)
+    using ne by simp
   show ?thesis using Cons eq1 by (simp add: lex_mlir_def)
 qed
 
@@ -334,9 +469,10 @@ proof -
     by (rule take_while_append[OF s_ch assms(2)])
   have len_eq: "lex_mlir_aux (length (s @ cs)) cs = lex_mlir_aux (length cs) cs"
     by (rule lex_mlir_aux_indep) simp_all
-  show ?thesis
-    using s_ne tw len_eq
-    by (simp add: lex_mlir_def is_punct_char_def is_ws_char_def tab_ch_def nl_ch_def cr_ch_def)
+  have eq1: "lex_mlir_aux (Suc (length (s @ cs))) (CHR ''%'' # s @ cs) =
+             map_option (Cons (MTSSA s)) (lex_mlir_aux (length (s @ cs)) cs)"
+    using s_ne tw by simp
+  show ?thesis using eq1 len_eq by (simp add: lex_mlir_def)
 qed
 
 lemma lex_mlir_str:
@@ -345,10 +481,11 @@ proof -
   have len_le: "length cs \<le> length (escape_mlir_str s @ quote_ch # cs)" by simp
   have indep: "lex_mlir_aux (length (escape_mlir_str s @ quote_ch # cs)) cs = lex_mlir_aux (length cs) cs"
     by (rule lex_mlir_aux_indep[OF len_le]) simp
-  show ?thesis
-    using lex_string_body_escape[of s cs] indep
-    by (simp add: quote_mlir_str_def lex_mlir_def is_punct_char_def is_ws_char_def
-        quote_ch_def tab_ch_def nl_ch_def cr_ch_def)
+  have eq1: "lex_mlir_aux (Suc (length (escape_mlir_str s @ quote_ch # cs)))
+               (quote_ch # escape_mlir_str s @ quote_ch # cs) =
+             map_option (Cons (MTString s)) (lex_mlir_aux (length (escape_mlir_str s @ quote_ch # cs)) cs)"
+    using lex_string_body_escape[of s cs] by simp
+  show ?thesis using eq1 indep by (simp add: quote_mlir_str_def lex_mlir_def)
 qed
 
 lemma lex_mlir_nat:
@@ -359,19 +496,22 @@ proof -
     using print_nat_nonempty[of n] by (cases "print_nat n") auto
   from print_nat_digits[of n] d_eq have d_dig: "is_digit_char d"
     and ds_dig: "\<forall>c \<in> set ds. is_digit_char c" by simp_all
-  from d_dig have not_ws: "\<not> is_ws_char d" and not_punc: "\<not> is_punct_char d"
-    and not_sym: "d \<noteq> CHR ''/'' \<and> d \<noteq> CHR ''-'' \<and> d \<noteq> CHR ''%'' \<and> d \<noteq> quote_ch"
-    by (auto simp: is_digit_char_def is_punct_char_def is_ws_char_def tab_ch_def nl_ch_def cr_ch_def quote_ch_def)
   have tw: "take_while is_digit_char (ds @ cs) = (ds, cs)"
     by (rule take_while_append[OF ds_dig assms])
   have nat_eq: "nat_of_digits (d # ds) = n"
     using d_eq nat_of_digits_print_nat[of n] by simp
   have indep: "lex_mlir_aux (length (ds @ cs)) cs = lex_mlir_aux (length cs) cs"
     by (rule lex_mlir_aux_indep) simp_all
-  show ?thesis
-    using d_eq d_dig not_ws not_punc not_sym tw nat_eq indep
-    by (simp add: lex_mlir_def)
+  have eq1: "lex_mlir_aux (Suc (length (ds @ cs))) (d # ds @ cs) =
+             map_option (Cons (MTNat n)) (lex_mlir_aux (length (ds @ cs)) cs)"
+    using d_dig lex_digit_disj[OF d_dig] tw nat_eq by simp
+  show ?thesis using d_eq eq1 indep by (simp add: lex_mlir_def)
 qed
+
+lemma lex_mlir_nat_0[simp]:
+  "cs = [] \<or> \<not> is_digit_char (hd cs) \<Longrightarrow>
+   lex_mlir (CHR ''0'' # cs) = map_option (Cons (MTNat 0)) (lex_mlir cs)"
+  using lex_mlir_nat[of cs 0] by (simp add: print_nat_def)
 
 lemma lex_mlir_int:
   assumes "cs = [] \<or> \<not> is_digit_char (hd cs)"
@@ -400,18 +540,14 @@ proof -
   obtain c xs where s_eq: "s = c # xs" using assms(1) by (cases s) auto
   from assms(2) s_eq have c_start: "is_ident_start c" by simp
   from assms(3) s_eq have xs_ch: "\<forall>x \<in> set xs. is_ident_char x" by simp
-  from c_start have not_other:
-    "\<not> is_ws_char c \<and> \<not> is_digit_char c \<and> \<not> is_punct_char c \<and>
-     c \<noteq> CHR ''/'' \<and> c \<noteq> CHR ''-'' \<and> c \<noteq> CHR ''%'' \<and> c \<noteq> quote_ch"
-    by (auto simp: is_ident_start_def is_alpha_char_def is_digit_char_def
-        is_punct_char_def is_ws_char_def tab_ch_def nl_ch_def cr_ch_def quote_ch_def)
   have tw: "take_while is_ident_char (xs @ cs) = (xs, cs)"
     by (rule take_while_append[OF xs_ch assms(4)])
   have indep: "lex_mlir_aux (length (xs @ cs)) cs = lex_mlir_aux (length cs) cs"
     by (rule lex_mlir_aux_indep) simp_all
-  show ?thesis
-    using s_eq c_start not_other tw indep
-    by (simp add: lex_mlir_def)
+  have eq1: "lex_mlir_aux (Suc (length (xs @ cs))) (c # xs @ cs) =
+             map_option (Cons (MTIdent (c # xs))) (lex_mlir_aux (length (xs @ cs)) cs)"
+    using c_start lex_ident_disj[OF c_start] tw by simp
+  show ?thesis using s_eq eq1 indep by (simp add: lex_mlir_def)
 qed
 
 section \<open>Token Representation and Lexer Roundtrip\<close>
@@ -678,17 +814,89 @@ qed
 lemma wf_ir_op_step_tys:
   "wf_ir_op_step (ssa_tys, slot_tys) op = Some env' \<Longrightarrow>
    env' = step_ir_tys (ssa_tys, slot_tys) op"
-  by (cases op) (auto simp: wf_ir_op_step_def step_ir_tys_def split: option.splits ty.splits if_splits)
+  by (cases op)
+     (auto simp: wf_ir_op_step_def step_ir_tys_def
+        split: option.splits ty.splits scalar_ty.splits if_splits)
+
+lemma wf_env_upd:
+  assumes "\<forall>x \<in> dom m. wf_ssa_name x \<and> (\<exists>t. m x = Some t \<and> wf_ty t)"
+          "wf_ssa_name k" "wf_ty v"
+  shows "\<forall>x \<in> dom (m(k \<mapsto> v)). wf_ssa_name x \<and> (\<exists>t. (m(k \<mapsto> v)) x = Some t \<and> wf_ty t)"
+  using assms by auto
 
 lemma wf_ir_op_step_ssa_wf:
   assumes "wf_ir_op_step (ssa_tys, slot_tys) op = Some (ssa_tys', slot_tys')"
-  shows "(\<forall>x \<in> dom ssa_tys. wf_ssa_name x \<and> (\<exists>t. ssa_tys x = Some t \<and> wf_ty t)) \<longrightarrow>
-         (\<forall>x \<in> dom slot_tys. wf_ssa_name x \<and> (\<exists>t. slot_tys x = Some t \<and> wf_ty t)) \<longrightarrow>
-         (\<forall>x \<in> dom ssa_tys'. wf_ssa_name x \<and> (\<exists>t. ssa_tys' x = Some t \<and> wf_ty t)) \<and>
+          "\<forall>x \<in> dom ssa_tys. wf_ssa_name x \<and> (\<exists>t. ssa_tys x = Some t \<and> wf_ty t)"
+          "\<forall>x \<in> dom slot_tys. wf_ssa_name x \<and> (\<exists>t. slot_tys x = Some t \<and> wf_ty t)"
+  shows "(\<forall>x \<in> dom ssa_tys'. wf_ssa_name x \<and> (\<exists>t. ssa_tys' x = Some t \<and> wf_ty t)) \<and>
          (\<forall>x \<in> dom slot_tys'. wf_ssa_name x \<and> (\<exists>t. slot_tys' x = Some t \<and> wf_ty t))"
-  using assms
-  by (cases op)
-     (auto simp: wf_ir_op_step_def split: option.splits ty.splits if_splits)
+proof (cases op)
+  case (IRAlloca slot \<tau>)
+  with assms(1) have wfn: "wf_ssa_name slot" and wft: "wf_ty \<tau>"
+    and eq: "ssa_tys' = ssa_tys" "slot_tys' = slot_tys(slot \<mapsto> \<tau>)"
+    by (auto simp: wf_ir_op_step_def split: if_splits)
+  show ?thesis unfolding eq using assms(2) wf_env_upd[OF assms(3) wfn wft] by blast
+next
+  case (IRStore val slot)
+  with assms(1) have eq: "ssa_tys' = ssa_tys" "slot_tys' = slot_tys"
+    by (auto simp: wf_ir_op_step_def split: option.splits if_splits)
+  show ?thesis unfolding eq using assms(2,3) by blast
+next
+  case (IRLoad dst slot \<tau>)
+  with assms(1) have wfn: "wf_ssa_name dst" and wft: "wf_ty \<tau>"
+    and eq: "ssa_tys' = ssa_tys(dst \<mapsto> \<tau>)" "slot_tys' = slot_tys"
+    by (auto simp: wf_ir_op_step_def split: option.splits if_splits)
+  show ?thesis unfolding eq using wf_env_upd[OF assms(2) wfn wft] assms(3) by blast
+next
+  case (IRConst dst r)
+  with assms(1) have wfn: "wf_ssa_name dst"
+    and eq: "ssa_tys' = ssa_tys(dst \<mapsto> TScalar TReal)" "slot_tys' = slot_tys"
+    by (auto simp: wf_ir_op_step_def split: if_splits)
+  have wft: "wf_ty (TScalar TReal)" by simp
+  show ?thesis unfolding eq using wf_env_upd[OF assms(2) wfn wft] assms(3) by blast
+next
+  case (IRDist dst law)
+  with assms(1) have wfn: "wf_ssa_name dst"
+    and eq: "ssa_tys' = ssa_tys(dst \<mapsto> TScalar TDist)" "slot_tys' = slot_tys"
+    by (auto simp: wf_ir_op_step_def split: if_splits)
+  have wft: "wf_ty (TScalar TDist)" by simp
+  show ?thesis unfolding eq using wf_env_upd[OF assms(2) wfn wft] assms(3) by blast
+next
+  case (IROp dst bop l r res_\<tau>)
+  with assms(1) have wfn: "wf_ssa_name dst" and wft: "wf_ty res_\<tau>"
+    and eq: "ssa_tys' = ssa_tys(dst \<mapsto> res_\<tau>)" "slot_tys' = slot_tys"
+    by (auto simp: wf_ir_op_step_def split: option.splits if_splits)
+  show ?thesis unfolding eq using wf_env_upd[OF assms(2) wfn wft] assms(3) by blast
+next
+  case (IRDot dst l r res_\<tau>)
+  with assms(1) have wfn: "wf_ssa_name dst" and wft: "wf_ty res_\<tau>"
+    and eq: "ssa_tys' = ssa_tys(dst \<mapsto> res_\<tau>)" "slot_tys' = slot_tys"
+    by (auto simp: wf_ir_op_step_def split: option.splits ty.splits if_splits)
+  show ?thesis unfolding eq using wf_env_upd[OF assms(2) wfn wft] assms(3) by blast
+next
+  case (IRVec dst elems res_\<tau>)
+  with assms(1) have wfn: "wf_ssa_name dst" and wft: "wf_ty res_\<tau>"
+    and eq: "ssa_tys' = ssa_tys(dst \<mapsto> res_\<tau>)" "slot_tys' = slot_tys"
+    by (auto simp: wf_ir_op_step_def split: if_splits)
+  show ?thesis unfolding eq using wf_env_upd[OF assms(2) wfn wft] assms(3) by blast
+next
+  case (IRExtract dst v idx res_\<tau>)
+  with assms(1) have wfn: "wf_ssa_name dst" and wft: "wf_ty res_\<tau>"
+    and eq: "ssa_tys' = ssa_tys(dst \<mapsto> res_\<tau>)" "slot_tys' = slot_tys"
+    by (auto simp: wf_ir_op_step_def split: option.splits ty.splits if_splits)
+  show ?thesis unfolding eq using wf_env_upd[OF assms(2) wfn wft] assms(3) by blast
+next
+  case (IRInstance dst src)
+  with assms(1) have wfn: "wf_ssa_name dst"
+    and eq: "ssa_tys' = ssa_tys(dst \<mapsto> TScalar TDist)" "slot_tys' = slot_tys"
+    by (auto simp: wf_ir_op_step_def split: option.splits ty.splits scalar_ty.splits if_splits)
+  have wft: "wf_ty (TScalar TDist)" by simp
+  show ?thesis unfolding eq using wf_env_upd[OF assms(2) wfn wft] assms(3) by blast
+qed
+
+lemma pct_append_eq_Cons[simp]:
+  "((@) ''%'') = ((#) (CHR ''%''))"
+  by (intro ext) simp
 
 lemma lex_mlir_join_ssa_list:
   assumes "elems \<noteq> []" "\<forall>e \<in> set elems. wf_ssa_name e"
@@ -705,8 +913,9 @@ next
   show ?case
   proof (cases es)
     case Nil
-    with Cons.prems show ?thesis
-      by (simp add: lex_mlir_ssa)
+    from Cons.prems(2) have wf_e: "wf_ssa_name e" by simp
+    show ?thesis
+      unfolding Nil using lex_mlir_ssa[OF wf_e Cons.prems(3)] by simp
   next
     case (Cons e2 es')
     have jc: "join_comma (map (\<lambda>e. ''%'' @ e) (e # e2 # es')) @ cs =
@@ -721,11 +930,13 @@ next
     have IH: "lex_mlir (join_comma (map (\<lambda>e. ''%'' @ e) (e2 # es')) @ cs) =
               map_option (\<lambda>ts. tl (concat (map (\<lambda>e. [MTComma, MTSSA e]) (e2 # es'))) @ ts)
                 (lex_mlir cs)"
-      using Cons.IH[OF _ wf_es Cons.prems(3)] Cons by simp
+      using Cons.IH wf_es Cons.prems(3) Cons by simp
+    have map_eq: "map (\<lambda>e. ''%'' @ e) es' = map ((#) (CHR ''%'')) es'"
+      by simp
     show ?thesis
       unfolding Cons jc
       using lex_mlir_ssa[OF wf_e ns]
-        lex_mlir_char_tok[of "CHR '',''"] lex_mlir_ws[OF ws] IH
+        lex_mlir_char_tok[of "CHR '',''"] lex_mlir_ws[OF ws] IH map_eq
       by (simp add: option.map_comp o_def)
   qed
 qed
@@ -764,7 +975,7 @@ next
     have IH: "lex_mlir (join_comma (map (\<lambda>e. print_ty (lookup_ty ssa_tys e)) (e2 # es')) @ cs) =
               map_option (\<lambda>ts. tl (concat (map (\<lambda>e. MTComma # toks_of_ty (lookup_ty ssa_tys e)) (e2 # es'))) @ ts)
                 (lex_mlir cs)"
-      using Cons.IH[OF _ wf_es Cons.prems(3)] Cons by simp
+      using Cons.IH wf_es Cons.prems(3) Cons by simp
     show ?thesis
       unfolding Cons jc
       using lex_mlir_print_ty[OF wf_lk ni]
@@ -810,7 +1021,7 @@ proof -
       using lex_mlir_ssa[OF wf_dst] lex_mlir_ws[OF ws] lex_mlir_char_tok
         lex_mlir_str lex_mlir_ident[of "''operandSegmentSizes''"]
         lex_mlir_ident[of "''array''"] lex_mlir_ident[of "''i32''"]
-        lex_mlir_nat[of _ 0] lex_mlir_arrow lex_mlir_print_memref_ty[OF wf_t] id_ok
+        lex_mlir_arrow lex_mlir_print_memref_ty[OF wf_t] id_ok
       by (simp add: option.map_comp o_def n_ssa n_id n_dig)
   next
     case (IRStore val slot)
@@ -943,7 +1154,7 @@ lemma lex_mlir_print_ir_ops:
   using assms
 proof (induction ops arbitrary: ssa_tys slot_tys)
   case Nil
-  then show ?case by simp
+  then show ?case by (simp add: option.map_ident)
 next
   case (Cons op ops')
   from Cons.prems(1) obtain ssa_tys' slot_tys'
@@ -952,7 +1163,7 @@ next
     by (auto split: option.splits)
   have step_eq: "step_ir_tys (ssa_tys, slot_tys) op = (ssa_tys', slot_tys')"
     using wf_ir_op_step_tys[OF step] by simp
-  from wf_ir_op_step_ssa_wf[OF step] Cons.prems(2,3)
+  from wf_ir_op_step_ssa_wf[OF step Cons.prems(2,3)]
   have wf_ssa': "\<forall>x \<in> dom ssa_tys'. wf_ssa_name x \<and> (\<exists>t. ssa_tys' x = Some t \<and> wf_ty t)"
    and wf_slot': "\<forall>x \<in> dom slot_tys'. wf_ssa_name x \<and> (\<exists>t. slot_tys' x = Some t \<and> wf_ty t)"
     by blast+
@@ -963,7 +1174,7 @@ next
   have ws_nl: "is_ws_char nl_ch" by (simp add: is_ws_char_def)
   have ni_nl: "[nl_ch] @ print_ir_ops ssa_tys' slot_tys' ops' @ cs = [] \<or>
                \<not> is_ident_char (hd ([nl_ch] @ print_ir_ops ssa_tys' slot_tys' ops' @ cs))"
-    by (simp add: nl_ch_def is_ident_char_def is_alpha_char_def is_digit_char_def)
+    by simp
   show ?case
     using lex_mlir_ws_str[OF ws4]
       lex_mlir_print_ir_op[OF step Cons.prems(2,3) ni_nl]
@@ -1003,35 +1214,71 @@ proof -
                 print_ty ret_ty @ '') -> ()'' @ [nl_ch] @ ''  }) : () -> ()'' @ [nl_ch] @
                 ''}) : () -> ()'' @ [nl_ch]))"
     by (auto simp: is_ident_char_def is_alpha_char_def is_digit_char_def)
+  have empty_dom:
+    "\<forall>x \<in> dom (Map.empty :: ssa \<Rightarrow> ty option). wf_ssa_name x \<and> (\<exists>t. Map.empty x = Some t \<and> wf_ty t)"
+    by simp
   have empty_ws: "lex_mlir '''' = Some []" by (simp add: lex_mlir_def)
   show ?thesis
     unfolding p_eq print_mlir_def toks_of_ir_prog_def
     using lex_mlir_str lex_mlir_char_tok lex_mlir_ws[OF ws_sp] lex_mlir_ws[OF ws_nl]
       lex_mlir_ws_str[OF ws2] lex_mlir_ws_str[OF ws4]
-      lex_mlir_ident[OF _ _ _ ] id_ft id_sn
-      lex_mlir_arrow lex_mlir_print_ty[OF wf_ty_ret]
-      lex_mlir_print_ir_ops[OF wf_ops _ _ ni_ops]
+      lex_mlir_ident[of "''function_type''"] lex_mlir_ident[of "''sym_name''"]
+      id_ft id_sn lex_mlir_arrow lex_mlir_print_ty[OF wf_ty_ret]
+      lex_mlir_print_ir_ops[OF wf_ops empty_dom empty_dom ni_ops]
       lex_mlir_ssa[OF wf_ret_ssa] empty_ws
     by (simp add: option.map_comp o_def n_id n_ssa)
 qed
 
 section \<open>Parser Roundtrip on Token Lists\<close>
 
+lemma expect_toks_append[simp]:
+  "expect_toks pat (pat @ rest) = Some rest"
+  by (induction pat) simp_all
+
 lemma parse_scalar_ty_toks[simp]:
   "parse_scalar_ty (toks_of_scalar_ty st @ rest) = Some (st, rest)"
-  by (cases st) simp_all
+  by (cases st) (simp_all add: parse_scalar_ty_def)
+
+lemma parse_scalar_tys_tail_aux_toks:
+  assumes "length sts \<le> n"
+  shows "parse_scalar_tys_tail_aux n
+           (concat (map (\<lambda>st. MTComma # toks_of_scalar_ty st) sts) @ MTRAngle # rest) =
+           Some (sts, rest)"
+  using assms
+proof (induction sts arbitrary: n)
+  case Nil
+  then show ?case by (cases n) simp_all
+next
+  case (Cons st sts')
+  from Cons.prems obtain m where n_eq: "n = Suc m" and len_m: "length sts' \<le> m"
+    by (cases n) auto
+  show ?case
+    unfolding n_eq
+    using Cons.IH[OF len_m]
+    by simp
+qed
 
 lemma parse_scalar_tys_tail_toks:
   "parse_scalar_tys_tail (concat (map (\<lambda>st. MTComma # toks_of_scalar_ty st) sts) @ MTRAngle # rest) =
      Some (sts, rest)"
-  by (induction sts) (auto split: scalar_ty.splits)
+proof -
+  have len_le: "length sts \<le> length (concat (map (\<lambda>st. MTComma # toks_of_scalar_ty st) sts) @ MTRAngle # rest)"
+  proof -
+    have "length sts \<le> length (concat (map (\<lambda>st. MTComma # toks_of_scalar_ty st) sts))"
+      by (induction sts) auto
+    then show ?thesis by simp
+  qed
+  show ?thesis
+    using parse_scalar_tys_tail_aux_toks[OF len_le]
+    by (simp add: parse_scalar_tys_tail_def)
+qed
 
 lemma parse_ty_toks[simp]:
   "wf_ty t \<Longrightarrow> parse_ty (toks_of_ty t @ rest) = Some (t, rest)"
 proof (cases t)
   case (TScalar st)
   then show ?thesis
-    by (cases st) (simp_all add: parse_ty_def)
+    by (cases st) (simp_all add: parse_ty_def parse_scalar_ty_def)
 next
   case (TVec sts)
   assume "wf_ty t"
@@ -1047,7 +1294,7 @@ lemma parse_memref_ty_toks[simp]:
 
 lemma parse_int_tok_toks[simp]:
   "parse_int_tok (toks_of_int i @ rest) = Some (i, rest)"
-  by (auto simp: toks_of_int_def)
+  by (auto simp: parse_int_tok_def toks_of_int_def)
 
 lemma parse_rat_attr_toks[simp]:
   "parse_rat_attr (toks_of_rat r @ rest) = Some (r, rest)"
@@ -1070,12 +1317,13 @@ lemma parse_ssa_list_tail_toks:
   by (induction es) simp_all
 
 lemma parse_ssa_list_toks:
-  "es \<noteq> [] \<Longrightarrow>
-   parse_ssa_list (tl (concat (map (\<lambda>e. [MTComma, MTSSA e]) es)) @ MTRParen # rest) =
-     Some (es, rest)"
+  assumes "es \<noteq> []"
+  shows "parse_ssa_list (tl (concat (map (\<lambda>e. [MTComma, MTSSA e]) es)) @ MTRParen # rest) =
+           Some (es, rest)"
+  using assms
 proof (cases es)
   case Nil
-  then show ?thesis by simp
+  with assms show ?thesis by simp
 next
   case (Cons e es')
   then show ?thesis using parse_ssa_list_tail_toks[of es' rest] by simp
@@ -1258,7 +1506,7 @@ next
   have dom_ok:
     "\<forall>x \<in> dom ssa_tys'. wf_ssa_name x \<and> (\<exists>t. ssa_tys' x = Some t \<and> wf_ty t)"
     "\<forall>x \<in> dom slot_tys'. wf_ssa_name x \<and> (\<exists>t. slot_tys' x = Some t \<and> wf_ty t)"
-    using wf_ir_op_step_ssa_wf[OF step] Cons.prems(2,3)
+    using wf_ir_op_step_ssa_wf[OF step Cons.prems(2,3)]
     by blast+
   have dom_ty:
     "\<forall>x \<in> dom ssa_tys. \<exists>t. ssa_tys x = Some t \<and> wf_ty t"
@@ -1290,9 +1538,10 @@ proof (induction ops arbitrary: ssa_tys slot_tys)
   then show ?case by simp
 next
   case (Cons op ops')
-  then show ?case
-    using toks_of_ir_op_nonempty[of ssa_tys slot_tys op]
-    by (auto split: prod.splits)
+  obtain s' sl' where st: "step_ir_tys (ssa_tys, slot_tys) op = (s', sl')"
+    by (cases "step_ir_tys (ssa_tys, slot_tys) op") auto
+  from Cons.IH[of s' sl'] toks_of_ir_op_nonempty[of ssa_tys slot_tys op] st
+  show ?case by simp
 qed
 
 lemma parse_mlir_toks_roundtrip:

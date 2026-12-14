@@ -85,7 +85,7 @@ function print_nat_pos :: "nat \<Rightarrow> string" where
      (if n = 0 then ''''
       else print_nat_pos (n div 10) @ [digit_char (n mod 10)])"
   by pat_completeness auto
-termination by (relation "measure id") auto
+termination by (relation "Wellfounded.measure id") auto
 
 definition print_nat :: "nat \<Rightarrow> string" where
   "print_nat n = (if n = 0 then ''0'' else print_nat_pos n)"
@@ -193,59 +193,70 @@ definition lex_mlir :: "string \<Rightarrow> mlir_tok list option" where
 
 section \<open>Generic MLIR Parser\<close>
 
-fun parse_scalar_ty :: "mlir_tok list \<Rightarrow> (scalar_ty \<times> mlir_tok list) option" where
-  "parse_scalar_ty (MTBang # MTIdent s # rest) =
-     (if s = ''vdist.real'' then Some (TReal, rest)
-      else if s = ''vdist.dist'' then
-        (case rest of
-           MTLAngle # MTBang # MTIdent s2 # MTRAngle # rest2 \<Rightarrow>
-             if s2 = ''vdist.real'' then Some (TDist, rest2) else None
-         | _ \<Rightarrow> None)
-      else None)"
-| "parse_scalar_ty _ = None"
+fun expect_toks :: "mlir_tok list \<Rightarrow> mlir_tok list \<Rightarrow> mlir_tok list option" where
+  "expect_toks [] rest = Some rest"
+| "expect_toks (x # xs) (y # ys) = (if x = y then expect_toks xs ys else None)"
+| "expect_toks _ [] = None"
 
-fun parse_scalar_tys_tail :: "mlir_tok list \<Rightarrow> (scalar_ty list \<times> mlir_tok list) option" where
-  "parse_scalar_tys_tail (MTRAngle # rest) = Some ([], rest)"
-| "parse_scalar_tys_tail (MTComma # MTBang # MTIdent s # rest) =
-     (if s = ''vdist.real'' then
-        map_option (\<lambda>(ts, r). (TReal # ts, r)) (parse_scalar_tys_tail rest)
-      else if s = ''vdist.dist'' then
-        (case rest of
-           MTLAngle # MTBang # MTIdent s2 # MTRAngle # rest2 \<Rightarrow>
-             if s2 = ''vdist.real'' then
-               map_option (\<lambda>(ts, r). (TDist # ts, r)) (parse_scalar_tys_tail rest2)
-             else None
-         | _ \<Rightarrow> None)
+definition parse_scalar_ty :: "mlir_tok list \<Rightarrow> (scalar_ty \<times> mlir_tok list) option" where
+  "parse_scalar_ty toks =
+     (case expect_toks [MTBang, MTIdent ''vdist.real''] toks of
+        Some rest \<Rightarrow> Some (TReal, rest)
+      | None \<Rightarrow>
+          (case expect_toks [MTBang, MTIdent ''vdist.dist'', MTLAngle, MTBang,
+                             MTIdent ''vdist.real'', MTRAngle] toks of
+             Some rest \<Rightarrow> Some (TDist, rest)
+           | None \<Rightarrow> None))"
+
+fun parse_scalar_tys_tail_aux :: "nat \<Rightarrow> mlir_tok list \<Rightarrow> (scalar_ty list \<times> mlir_tok list) option" where
+  "parse_scalar_tys_tail_aux _ [] = None"
+| "parse_scalar_tys_tail_aux 0 (MTPunct c # rest) =
+     (if c = CHR ''>'' then Some ([], rest) else None)"
+| "parse_scalar_tys_tail_aux 0 _ = None"
+| "parse_scalar_tys_tail_aux (Suc n) (MTPunct c # rest) =
+     (if c = CHR ''>'' then Some ([], rest)
+      else if c = CHR '','' then
+        (case parse_scalar_ty rest of
+           Some (st, rest') \<Rightarrow>
+             map_option (\<lambda>(ts, r). (st # ts, r)) (parse_scalar_tys_tail_aux n rest')
+         | None \<Rightarrow> None)
       else None)"
-| "parse_scalar_tys_tail _ = None"
+| "parse_scalar_tys_tail_aux (Suc _) _ = None"
+
+definition parse_scalar_tys_tail :: "mlir_tok list \<Rightarrow> (scalar_ty list \<times> mlir_tok list) option" where
+  "parse_scalar_tys_tail toks = parse_scalar_tys_tail_aux (length toks) toks"
 
 definition parse_ty :: "mlir_tok list \<Rightarrow> (ty \<times> mlir_tok list) option" where
   "parse_ty toks =
-     (case toks of
-        MTBang # MTIdent s # MTLAngle # rest \<Rightarrow>
-          if s = ''vdist.vec'' then
-            (case parse_scalar_ty rest of
-               Some (t, rest') \<Rightarrow>
-                 map_option (\<lambda>(ts, r). (TVec (t # ts), r)) (parse_scalar_tys_tail rest')
-             | None \<Rightarrow> None)
-          else map_option (\<lambda>(st, r). (TScalar st, r)) (parse_scalar_ty toks)
-      | _ \<Rightarrow> map_option (\<lambda>(st, r). (TScalar st, r)) (parse_scalar_ty toks))"
+     (case expect_toks [MTBang, MTIdent ''vdist.vec'', MTLAngle] toks of
+        Some rest \<Rightarrow>
+          (case parse_scalar_ty rest of
+             Some (t, rest') \<Rightarrow>
+               map_option (\<lambda>(ts, r). (TVec (t # ts), r)) (parse_scalar_tys_tail rest')
+           | None \<Rightarrow> None)
+      | None \<Rightarrow> map_option (\<lambda>(st, r). (TScalar st, r)) (parse_scalar_ty toks))"
 
 definition parse_memref_ty :: "mlir_tok list \<Rightarrow> (ty \<times> mlir_tok list) option" where
   "parse_memref_ty toks =
-     (case toks of
-        MTIdent s # MTLAngle # rest \<Rightarrow>
-          if s = ''memref'' then
-            (case parse_ty rest of
-               Some (t, MTRAngle # rest') \<Rightarrow> Some (t, rest')
-             | _ \<Rightarrow> None)
-          else None
-      | _ \<Rightarrow> None)"
+     (case expect_toks [MTIdent ''memref'', MTLAngle] toks of
+        Some rest \<Rightarrow>
+          (case parse_ty rest of
+             Some (t, rest') \<Rightarrow>
+               (case expect_toks [MTRAngle] rest' of
+                  Some rest'' \<Rightarrow> Some (t, rest'')
+                | None \<Rightarrow> None)
+           | None \<Rightarrow> None)
+      | None \<Rightarrow> None)"
 
 fun parse_ssa_list_tail :: "mlir_tok list \<Rightarrow> (ssa list \<times> mlir_tok list) option" where
-  "parse_ssa_list_tail (MTRParen # rest) = Some ([], rest)"
-| "parse_ssa_list_tail (MTComma # MTSSA s # rest) =
-     map_option (\<lambda>(ss, r). (s # ss, r)) (parse_ssa_list_tail rest)"
+  "parse_ssa_list_tail (MTPunct c # rest) =
+     (if c = CHR '')'' then Some ([], rest)
+      else if c = CHR '','' then
+        (case rest of
+           MTSSA s # rest' \<Rightarrow>
+             map_option (\<lambda>(ss, r). (s # ss, r)) (parse_ssa_list_tail rest')
+         | _ \<Rightarrow> None)
+      else None)"
 | "parse_ssa_list_tail _ = None"
 
 fun parse_ssa_list :: "mlir_tok list \<Rightarrow> (ssa list \<times> mlir_tok list) option" where
@@ -254,14 +265,19 @@ fun parse_ssa_list :: "mlir_tok list \<Rightarrow> (ssa list \<times> mlir_tok l
 | "parse_ssa_list _ = None"
 
 fun parse_ty_list_tail_aux :: "nat \<Rightarrow> mlir_tok list \<Rightarrow> (ty list \<times> mlir_tok list) option" where
-  "parse_ty_list_tail_aux _ (MTRParen # rest) = Some ([], rest)"
+  "parse_ty_list_tail_aux _ [] = None"
+| "parse_ty_list_tail_aux 0 (MTPunct c # rest) =
+     (if c = CHR '')'' then Some ([], rest) else None)"
 | "parse_ty_list_tail_aux 0 _ = None"
-| "parse_ty_list_tail_aux (Suc n) (MTComma # rest) =
-     (case parse_ty rest of
-        Some (t, rest') \<Rightarrow>
-          map_option (\<lambda>(ts, r). (t # ts, r)) (parse_ty_list_tail_aux n rest')
-      | None \<Rightarrow> None)"
-| "parse_ty_list_tail_aux _ _ = None"
+| "parse_ty_list_tail_aux (Suc n) (MTPunct c # rest) =
+     (if c = CHR '')'' then Some ([], rest)
+      else if c = CHR '','' then
+        (case parse_ty rest of
+           Some (t, rest') \<Rightarrow>
+             map_option (\<lambda>(ts, r). (t # ts, r)) (parse_ty_list_tail_aux n rest')
+         | None \<Rightarrow> None)
+      else None)"
+| "parse_ty_list_tail_aux (Suc _) _ = None"
 
 definition parse_ty_list :: "mlir_tok list \<Rightarrow> (ty list \<times> mlir_tok list) option" where
   "parse_ty_list toks =
@@ -270,25 +286,31 @@ definition parse_ty_list :: "mlir_tok list \<Rightarrow> (ty list \<times> mlir_
           map_option (\<lambda>(ts, r). (t # ts, r)) (parse_ty_list_tail_aux (length rest) rest)
       | None \<Rightarrow> None)"
 
-fun parse_int_tok :: "mlir_tok list \<Rightarrow> (int \<times> mlir_tok list) option" where
-  "parse_int_tok (MTNat n # rest) = Some (int n, rest)"
-| "parse_int_tok (MTMinus # MTNat n # rest) = Some (- int n, rest)"
-| "parse_int_tok _ = None"
+definition parse_int_tok :: "mlir_tok list \<Rightarrow> (int \<times> mlir_tok list) option" where
+  "parse_int_tok toks =
+     (case toks of
+        MTNat n # rest \<Rightarrow> Some (int n, rest)
+      | MTPunct c # MTNat n # rest \<Rightarrow> if c = CHR ''-'' then Some (- int n, rest) else None
+      | _ \<Rightarrow> None)"
 
 definition parse_rat_attr :: "mlir_tok list \<Rightarrow> (rat \<times> mlir_tok list) option" where
   "parse_rat_attr toks =
-     (case toks of
-        MTHash # MTIdent s # MTLAngle # r1 \<Rightarrow>
-          if s = ''vdist.rat'' then
-            (case parse_int_tok r1 of
-               Some (num, MTComma # r2) \<Rightarrow>
-                 (case parse_int_tok r2 of
-                    Some (den, MTRAngle # r3) \<Rightarrow>
-                      if den > 0 then Some (Rat.Fract num den, r3) else None
-                  | _ \<Rightarrow> None)
-             | _ \<Rightarrow> None)
-          else None
-      | _ \<Rightarrow> None)"
+     (case expect_toks [MTHash, MTIdent ''vdist.rat'', MTLAngle] toks of
+        Some r1 \<Rightarrow>
+          (case parse_int_tok r1 of
+             Some (num, r1') \<Rightarrow>
+               (case expect_toks [MTComma] r1' of
+                  Some r2 \<Rightarrow>
+                    (case parse_int_tok r2 of
+                       Some (den, r2') \<Rightarrow>
+                         (case expect_toks [MTRAngle] r2' of
+                            Some r3 \<Rightarrow>
+                              if den > 0 then Some (Rat.Fract num den, r3) else None
+                          | None \<Rightarrow> None)
+                     | None \<Rightarrow> None)
+                | None \<Rightarrow> None)
+           | None \<Rightarrow> None)
+      | None \<Rightarrow> None)"
 
 definition parse_binop_name :: "string \<Rightarrow> binop option" where
   "parse_binop_name s =
@@ -300,133 +322,181 @@ definition parse_binop_name :: "string \<Rightarrow> binop option" where
 
 definition parse_alloca_attrs :: "mlir_tok list \<Rightarrow> mlir_tok list option" where
   "parse_alloca_attrs toks =
-     (case toks of
-        MTLAngle # MTLBrace # MTIdent s1 # MTEq # MTIdent s2 # MTLAngle #
-          MTIdent s3 # MTColon # MTNat 0 # MTComma # MTNat 0 # MTRAngle #
-          MTRBrace # MTRAngle # rest \<Rightarrow>
-          if s1 = ''operandSegmentSizes'' \<and> s2 = ''array'' \<and> s3 = ''i32'' then Some rest else None
-      | _ \<Rightarrow> Some toks)"
+     (case expect_toks
+             [MTLAngle, MTLBrace, MTIdent ''operandSegmentSizes'', MTEq, MTIdent ''array'',
+              MTLAngle, MTIdent ''i32'', MTColon, MTNat 0, MTComma, MTNat 0, MTRAngle,
+              MTRBrace, MTRAngle] toks of
+        Some rest \<Rightarrow> Some rest
+      | None \<Rightarrow> Some toks)"
 
 definition parse_mlir_op :: "mlir_tok list \<Rightarrow> (ir_op \<times> mlir_tok list) option" where
   "parse_mlir_op toks =
      (case toks of
-        MTString opname # MTLParen # MTSSA val # MTComma # MTSSA slot # MTRParen #
-          MTColon # MTLParen # r1 \<Rightarrow>
-          if opname = ''memref.store'' then
+        MTString opname # p1 # MTSSA val # cm # MTSSA slot # p2 # col # p3 # r1 \<Rightarrow>
+          if opname = ''memref.store'' \<and> p1 = MTLParen \<and> cm = MTComma \<and>
+             p2 = MTRParen \<and> col = MTColon \<and> p3 = MTLParen then
             (case parse_ty r1 of
-               Some (val_ty, MTComma # r2) \<Rightarrow>
-                 (case parse_memref_ty r2 of
-                    Some (slot_ty, MTRParen # MTArrow # MTLParen # MTRParen # r3) \<Rightarrow>
-                      if val_ty = slot_ty then Some (IRStore val slot, r3) else None
-                  | _ \<Rightarrow> None)
-             | _ \<Rightarrow> None)
-          else None
-      | MTSSA dst # MTEq # MTString opname # r0 \<Rightarrow>
-          if opname = ''memref.alloca'' then
-            (case r0 of
-               MTLParen # MTRParen # r1 \<Rightarrow>
-                 (case parse_alloca_attrs r1 of
-                    Some (MTColon # MTLParen # MTRParen # MTArrow # r2) \<Rightarrow>
+               Some (val_ty, r1') \<Rightarrow>
+                 (case expect_toks [MTComma] r1' of
+                    Some r2 \<Rightarrow>
                       (case parse_memref_ty r2 of
-                         Some (t, r3) \<Rightarrow> Some (IRAlloca dst t, r3)
+                         Some (slot_ty, r2') \<Rightarrow>
+                           (case expect_toks [MTRParen, MTArrow, MTLParen, MTRParen] r2' of
+                              Some r3 \<Rightarrow> if val_ty = slot_ty then Some (IRStore val slot, r3) else None
+                            | None \<Rightarrow> None)
                        | None \<Rightarrow> None)
-                  | _ \<Rightarrow> None)
-             | _ \<Rightarrow> None)
+                  | None \<Rightarrow> None)
+             | None \<Rightarrow> None)
+          else None
+      | MTSSA dst # eq # MTString opname # r0 \<Rightarrow>
+          if eq \<noteq> MTEq then None
+          else if opname = ''memref.alloca'' then
+            (case expect_toks [MTLParen, MTRParen] r0 of
+               Some r1 \<Rightarrow>
+                 (case parse_alloca_attrs r1 of
+                    Some r1' \<Rightarrow>
+                      (case expect_toks [MTColon, MTLParen, MTRParen, MTArrow] r1' of
+                         Some r2 \<Rightarrow>
+                           (case parse_memref_ty r2 of
+                              Some (t, r3) \<Rightarrow> Some (IRAlloca dst t, r3)
+                            | None \<Rightarrow> None)
+                       | None \<Rightarrow> None)
+                  | None \<Rightarrow> None)
+             | None \<Rightarrow> None)
           else if opname = ''memref.load'' then
             (case r0 of
-               MTLParen # MTSSA slot # MTRParen # MTColon # MTLParen # r1 \<Rightarrow>
-                 (case parse_memref_ty r1 of
-                    Some (slot_ty, MTRParen # MTArrow # r2) \<Rightarrow>
-                      (case parse_ty r2 of
-                         Some (res_ty, r3) \<Rightarrow>
-                           if slot_ty = res_ty then Some (IRLoad dst slot res_ty, r3) else None
-                       | None \<Rightarrow> None)
-                  | _ \<Rightarrow> None)
-             | _ \<Rightarrow> None)
-          else if opname = ''vdist.const'' then
-            (case r0 of
-               MTLParen # MTRParen # MTLAngle # MTLBrace # MTIdent attr # MTEq # r1 \<Rightarrow>
-                 if attr = ''value'' then
-                   (case parse_rat_attr r1 of
-                      Some (q, MTRBrace # MTRAngle # MTColon # MTLParen # MTRParen #
-                               MTArrow # MTBang # MTIdent rty # r2) \<Rightarrow>
-                        if rty = ''vdist.real'' then Some (IRConst dst q, r2) else None
-                    | _ \<Rightarrow> None)
+               p1 # MTSSA slot # p2 # col # p3 # r1 \<Rightarrow>
+                 if p1 = MTLParen \<and> p2 = MTRParen \<and> col = MTColon \<and> p3 = MTLParen then
+                   (case parse_memref_ty r1 of
+                      Some (slot_ty, r1') \<Rightarrow>
+                        (case expect_toks [MTRParen, MTArrow] r1' of
+                           Some r2 \<Rightarrow>
+                             (case parse_ty r2 of
+                                Some (res_ty, r3) \<Rightarrow>
+                                  if slot_ty = res_ty then Some (IRLoad dst slot res_ty, r3) else None
+                              | None \<Rightarrow> None)
+                         | None \<Rightarrow> None)
+                    | None \<Rightarrow> None)
                  else None
              | _ \<Rightarrow> None)
+          else if opname = ''vdist.const'' then
+            (case expect_toks [MTLParen, MTRParen, MTLAngle, MTLBrace, MTIdent ''value'', MTEq] r0 of
+               Some r1 \<Rightarrow>
+                 (case parse_rat_attr r1 of
+                    Some (q, r1') \<Rightarrow>
+                      (case expect_toks [MTRBrace, MTRAngle, MTColon, MTLParen, MTRParen,
+                                         MTArrow, MTBang, MTIdent ''vdist.real''] r1' of
+                         Some r2 \<Rightarrow> Some (IRConst dst q, r2)
+                       | None \<Rightarrow> None)
+                  | None \<Rightarrow> None)
+             | None \<Rightarrow> None)
           else if opname = ''vdist.dist'' then
-            (case r0 of
-               MTLParen # MTRParen # MTLAngle # MTLBrace # MTIdent attr # MTEq # MTString law #
-                 MTRBrace # MTRAngle # MTColon # MTLParen # MTRParen # MTArrow #
-                 MTBang # MTIdent s1 # MTLAngle # MTBang # MTIdent s2 # MTRAngle # r1 \<Rightarrow>
-                 if attr = ''law'' \<and> s1 = ''vdist.dist'' \<and> s2 = ''vdist.real''
-                 then Some (IRDist dst law, r1) else None
+            (case expect_toks [MTLParen, MTRParen, MTLAngle, MTLBrace, MTIdent ''law'', MTEq] r0 of
+               Some (MTString law # r1) \<Rightarrow>
+                 (case expect_toks [MTRBrace, MTRAngle, MTColon, MTLParen, MTRParen, MTArrow,
+                                    MTBang, MTIdent ''vdist.dist'', MTLAngle, MTBang,
+                                    MTIdent ''vdist.real'', MTRAngle] r1 of
+                    Some r2 \<Rightarrow> Some (IRDist dst law, r2)
+                  | None \<Rightarrow> None)
              | _ \<Rightarrow> None)
           else if opname = ''vdist.dot'' then
             (case r0 of
-               MTLParen # MTSSA l # MTComma # MTSSA r # MTRParen # MTColon # MTLParen # r1 \<Rightarrow>
-                 (case parse_ty r1 of
-                    Some (_, MTComma # r2) \<Rightarrow>
-                      (case parse_ty r2 of
-                         Some (_, MTRParen # MTArrow # r3) \<Rightarrow>
-                           (case parse_ty r3 of
-                              Some (res_ty, r4) \<Rightarrow> Some (IRDot dst l r res_ty, r4)
-                            | None \<Rightarrow> None)
-                       | _ \<Rightarrow> None)
-                  | _ \<Rightarrow> None)
+               p1 # MTSSA l # cm # MTSSA r # p2 # col # p3 # r1 \<Rightarrow>
+                 if p1 = MTLParen \<and> cm = MTComma \<and> p2 = MTRParen \<and>
+                    col = MTColon \<and> p3 = MTLParen then
+                   (case parse_ty r1 of
+                      Some (_, r1') \<Rightarrow>
+                        (case expect_toks [MTComma] r1' of
+                           Some r2 \<Rightarrow>
+                             (case parse_ty r2 of
+                                Some (_, r2') \<Rightarrow>
+                                  (case expect_toks [MTRParen, MTArrow] r2' of
+                                     Some r3 \<Rightarrow>
+                                       (case parse_ty r3 of
+                                          Some (res_ty, r4) \<Rightarrow> Some (IRDot dst l r res_ty, r4)
+                                        | None \<Rightarrow> None)
+                                   | None \<Rightarrow> None)
+                              | None \<Rightarrow> None)
+                         | None \<Rightarrow> None)
+                    | None \<Rightarrow> None)
+                 else None
              | _ \<Rightarrow> None)
           else if opname = ''vdist.vec'' then
-            (case r0 of
-               MTLParen # r1 \<Rightarrow>
+            (case expect_toks [MTLParen] r0 of
+               Some r1 \<Rightarrow>
                  (case parse_ssa_list r1 of
-                    Some (elems, MTColon # MTLParen # r2) \<Rightarrow>
-                      (case parse_ty_list r2 of
-                         Some (elem_tys, MTArrow # r3) \<Rightarrow>
-                           (case parse_ty r3 of
-                              Some (res_ty, r4) \<Rightarrow>
-                                if length elem_tys = length elems
-                                then Some (IRVec dst elems res_ty, r4) else None
+                    Some (elems, r1') \<Rightarrow>
+                      (case expect_toks [MTColon, MTLParen] r1' of
+                         Some r2 \<Rightarrow>
+                           (case parse_ty_list r2 of
+                              Some (elem_tys, r2') \<Rightarrow>
+                                (case expect_toks [MTArrow] r2' of
+                                   Some r3 \<Rightarrow>
+                                     (case parse_ty r3 of
+                                        Some (res_ty, r4) \<Rightarrow>
+                                          if length elem_tys = length elems
+                                          then Some (IRVec dst elems res_ty, r4) else None
+                                      | None \<Rightarrow> None)
+                                 | None \<Rightarrow> None)
                             | None \<Rightarrow> None)
-                       | _ \<Rightarrow> None)
-                  | _ \<Rightarrow> None)
-             | _ \<Rightarrow> None)
+                       | None \<Rightarrow> None)
+                  | None \<Rightarrow> None)
+             | None \<Rightarrow> None)
           else if opname = ''vdist.extract'' then
             (case r0 of
-               MTLParen # MTSSA v # MTRParen # MTLAngle # MTLBrace # MTIdent attr # MTEq #
-                 MTNat idx # MTColon # MTIdent ity # MTRBrace # MTRAngle #
-                 MTColon # MTLParen # r1 \<Rightarrow>
-                 if attr = ''index'' \<and> ity = ''i64'' then
+               p1 # MTSSA v # p2 # a1 # a2 # id_tok # eq2 # MTNat idx # col1 # i64_tok #
+               a3 # a4 # col2 # p3 # r1 \<Rightarrow>
+                 if p1 = MTLParen \<and> p2 = MTRParen \<and> a1 = MTLAngle \<and> a2 = MTLBrace \<and>
+                    id_tok = MTIdent ''index'' \<and> eq2 = MTEq \<and> col1 = MTColon \<and>
+                    i64_tok = MTIdent ''i64'' \<and> a3 = MTRBrace \<and> a4 = MTRAngle \<and>
+                    col2 = MTColon \<and> p3 = MTLParen then
                    (case parse_ty r1 of
-                      Some (_, MTRParen # MTArrow # r2) \<Rightarrow>
-                        (case parse_ty r2 of
-                           Some (res_ty, r3) \<Rightarrow> Some (IRExtract dst v idx res_ty, r3)
+                      Some (_, r1') \<Rightarrow>
+                        (case expect_toks [MTRParen, MTArrow] r1' of
+                           Some r2 \<Rightarrow>
+                             (case parse_ty r2 of
+                                Some (res_ty, r3) \<Rightarrow> Some (IRExtract dst v idx res_ty, r3)
+                              | None \<Rightarrow> None)
                          | None \<Rightarrow> None)
-                    | _ \<Rightarrow> None)
+                    | None \<Rightarrow> None)
                  else None
              | _ \<Rightarrow> None)
           else if opname = ''vdist.instance'' then
             (case r0 of
-               MTLParen # MTSSA x # MTRParen # MTColon # MTLParen #
-                 MTBang # MTIdent a1 # MTLAngle # MTBang # MTIdent a2 # MTRAngle # MTRParen #
-                 MTArrow # MTBang # MTIdent b1 # MTLAngle # MTBang # MTIdent b2 # MTRAngle # r1 \<Rightarrow>
-                 if a1 = ''vdist.dist'' \<and> a2 = ''vdist.real'' \<and>
-                    b1 = ''vdist.dist'' \<and> b2 = ''vdist.real''
-                 then Some (IRInstance dst x, r1) else None
+               p1 # MTSSA x # r1 \<Rightarrow>
+                 if p1 = MTLParen then
+                   (case expect_toks [MTRParen, MTColon, MTLParen,
+                                      MTBang, MTIdent ''vdist.dist'', MTLAngle, MTBang,
+                                      MTIdent ''vdist.real'', MTRAngle, MTRParen, MTArrow,
+                                      MTBang, MTIdent ''vdist.dist'', MTLAngle, MTBang,
+                                      MTIdent ''vdist.real'', MTRAngle] r1 of
+                      Some r2 \<Rightarrow> Some (IRInstance dst x, r2)
+                    | None \<Rightarrow> None)
+                 else None
              | _ \<Rightarrow> None)
           else
             (case parse_binop_name opname of
                Some bop \<Rightarrow>
                  (case r0 of
-                    MTLParen # MTSSA l # MTComma # MTSSA r # MTRParen # MTColon # MTLParen # r1 \<Rightarrow>
-                      (case parse_ty r1 of
-                         Some (_, MTComma # r2) \<Rightarrow>
-                           (case parse_ty r2 of
-                              Some (_, MTRParen # MTArrow # r3) \<Rightarrow>
-                                (case parse_ty r3 of
-                                   Some (res_ty, r4) \<Rightarrow> Some (IROp dst bop l r res_ty, r4)
-                                 | None \<Rightarrow> None)
-                            | _ \<Rightarrow> None)
-                       | _ \<Rightarrow> None)
+                    p1 # MTSSA l # cm # MTSSA r # p2 # col # p3 # r1 \<Rightarrow>
+                      if p1 = MTLParen \<and> cm = MTComma \<and> p2 = MTRParen \<and>
+                         col = MTColon \<and> p3 = MTLParen then
+                        (case parse_ty r1 of
+                           Some (_, r1') \<Rightarrow>
+                             (case expect_toks [MTComma] r1' of
+                                Some r2 \<Rightarrow>
+                                  (case parse_ty r2 of
+                                     Some (_, r2') \<Rightarrow>
+                                       (case expect_toks [MTRParen, MTArrow] r2' of
+                                          Some r3 \<Rightarrow>
+                                            (case parse_ty r3 of
+                                               Some (res_ty, r4) \<Rightarrow> Some (IROp dst bop l r res_ty, r4)
+                                             | None \<Rightarrow> None)
+                                        | None \<Rightarrow> None)
+                                   | None \<Rightarrow> None)
+                              | None \<Rightarrow> None)
+                         | None \<Rightarrow> None)
+                      else None
                   | _ \<Rightarrow> None)
              | None \<Rightarrow> None)
       | _ \<Rightarrow> None)"
@@ -450,48 +520,59 @@ fun parse_mlir_ops_aux :: "nat \<Rightarrow> mlir_tok list \<Rightarrow> (ir_op 
 
 definition parse_func_attrs :: "mlir_tok list \<Rightarrow> (ty \<times> mlir_tok list) option" where
   "parse_func_attrs toks =
-     (case toks of
-        MTLAngle # MTLBrace # MTIdent k1 # MTEq # MTLParen # MTRParen # MTArrow # r1 \<Rightarrow>
-          if k1 = ''function_type'' then
-            (case parse_ty r1 of
-               Some (ret_ty, MTComma # MTIdent k2 # MTEq # MTString fname #
-                             MTRBrace # MTRAngle # rest) \<Rightarrow>
-                 if k2 = ''sym_name'' \<and> fname = ''main'' then Some (ret_ty, rest) else None
-             | _ \<Rightarrow> None)
-          else None
-      | MTLAngle # MTLBrace # MTIdent k1 # MTEq # MTString fname # MTComma #
-          MTIdent k2 # MTEq # MTLParen # MTRParen # MTArrow # r1 \<Rightarrow>
-          if k1 = ''sym_name'' \<and> fname = ''main'' \<and> k2 = ''function_type'' then
-            (case parse_ty r1 of
-               Some (ret_ty, MTRBrace # MTRAngle # rest) \<Rightarrow> Some (ret_ty, rest)
-             | _ \<Rightarrow> None)
-          else None
-      | _ \<Rightarrow> None)"
+     (case expect_toks [MTLAngle, MTLBrace, MTIdent ''function_type'', MTEq,
+                        MTLParen, MTRParen, MTArrow] toks of
+        Some r1 \<Rightarrow>
+          (case parse_ty r1 of
+             Some (ret_ty, r1') \<Rightarrow>
+               (case expect_toks [MTComma, MTIdent ''sym_name'', MTEq, MTString ''main'',
+                                  MTRBrace, MTRAngle] r1' of
+                  Some rest \<Rightarrow> Some (ret_ty, rest)
+                | None \<Rightarrow> None)
+           | None \<Rightarrow> None)
+      | None \<Rightarrow>
+          (case expect_toks [MTLAngle, MTLBrace, MTIdent ''sym_name'', MTEq, MTString ''main'',
+                             MTComma, MTIdent ''function_type'', MTEq,
+                             MTLParen, MTRParen, MTArrow] toks of
+             Some r1 \<Rightarrow>
+               (case parse_ty r1 of
+                  Some (ret_ty, r1') \<Rightarrow>
+                    (case expect_toks [MTRBrace, MTRAngle] r1' of
+                       Some rest \<Rightarrow> Some (ret_ty, rest)
+                     | None \<Rightarrow> None)
+                | None \<Rightarrow> None)
+           | None \<Rightarrow> None))"
 
 definition parse_mlir_toks :: "mlir_tok list \<Rightarrow> ir_prog option" where
   "parse_mlir_toks toks =
-     (case toks of
-        MTString m # MTLParen # MTRParen # MTLParen # MTLBrace #
-          MTString f # MTLParen # MTRParen # r1 \<Rightarrow>
-          if m = ''builtin.module'' \<and> f = ''func.func'' then
-            (case parse_func_attrs r1 of
-               Some (func_ret_ty, MTLParen # MTLBrace # r2) \<Rightarrow>
-                 (case parse_mlir_ops_aux (length r2) r2 of
-                    Some (ops, MTString ret_op # MTLParen # MTSSA ret_ssa # MTRParen #
-                                 MTColon # MTLParen # r3) \<Rightarrow>
-                      if ret_op = ''vdist.return'' then
-                        (case parse_ty r3 of
-                           Some (ret_ty,
-                                 MTRParen # MTArrow # MTLParen # MTRParen #
-                                 MTRBrace # MTRParen # MTColon # MTLParen # MTRParen # MTArrow # MTLParen # MTRParen #
-                                 MTRBrace # MTRParen # MTColon # MTLParen # MTRParen # MTArrow # MTLParen # MTRParen # []) \<Rightarrow>
-                             if func_ret_ty = ret_ty then Some (IRProg ops ret_ssa ret_ty) else None
-                         | _ \<Rightarrow> None)
-                      else None
-                  | _ \<Rightarrow> None)
-             | _ \<Rightarrow> None)
-          else None
-      | _ \<Rightarrow> None)"
+     (case expect_toks [MTString ''builtin.module'', MTLParen, MTRParen, MTLParen, MTLBrace,
+                        MTString ''func.func'', MTLParen, MTRParen] toks of
+        Some r1 \<Rightarrow>
+          (case parse_func_attrs r1 of
+             Some (func_ret_ty, r1') \<Rightarrow>
+               (case expect_toks [MTLParen, MTLBrace] r1' of
+                  Some r2 \<Rightarrow>
+                    (case parse_mlir_ops_aux (length r2) r2 of
+                       Some (ops, MTString ret_op # p1 # MTSSA ret_ssa # p2 # col # p3 # r3) \<Rightarrow>
+                         if ret_op = ''vdist.return'' \<and> p1 = MTLParen \<and> p2 = MTRParen \<and>
+                            col = MTColon \<and> p3 = MTLParen then
+                           (case parse_ty r3 of
+                              Some (ret_ty, r4) \<Rightarrow>
+                                (case expect_toks
+                                        [MTRParen, MTArrow, MTLParen, MTRParen,
+                                         MTRBrace, MTRParen, MTColon, MTLParen, MTRParen, MTArrow,
+                                         MTLParen, MTRParen,
+                                         MTRBrace, MTRParen, MTColon, MTLParen, MTRParen, MTArrow,
+                                         MTLParen, MTRParen] r4 of
+                                   Some [] \<Rightarrow>
+                                     if func_ret_ty = ret_ty then Some (IRProg ops ret_ssa ret_ty) else None
+                                 | _ \<Rightarrow> None)
+                            | None \<Rightarrow> None)
+                         else None
+                     | _ \<Rightarrow> None)
+                | None \<Rightarrow> None)
+           | None \<Rightarrow> None)
+      | None \<Rightarrow> None)"
 
 definition parse_mlir :: "string \<Rightarrow> ir_prog option" where
   "parse_mlir s = Option.bind (lex_mlir s) parse_mlir_toks"
