@@ -22,20 +22,26 @@ lemma parse_sum_fuel_Suc[simp]:
   by (auto simp: parse_sum_fuel_def parse_product_fuel_def parse_sum_tail_fuel_def
            split: option.split p_res.split)
 
-lemma parse_sum_tail_fuel_Suc[simp]:
-  "parse_sum_tail_fuel (Suc n) acc ts =
-     (case ts of
-        TPlus # ts' \<Rightarrow>
-          (case parse_product_fuel n ts' of
-             None \<Rightarrow> None
-           | Some (e2, ts1) \<Rightarrow> parse_sum_tail_fuel n (AEOp Add acc e2) ts1)
-      | TMinus # ts' \<Rightarrow>
-          (case parse_product_fuel n ts' of
-             None \<Rightarrow> None
-           | Some (e2, ts1) \<Rightarrow> parse_sum_tail_fuel n (AEOp Sub acc e2) ts1)
-      | _ \<Rightarrow> Some (acc, ts))"
+lemma parse_sum_tail_TPlus[simp]:
+  "parse_sum_tail_fuel (Suc n) acc (TPlus # ts') =
+     (case parse_product_fuel n ts' of
+        None \<Rightarrow> None
+      | Some (e2, ts1) \<Rightarrow> parse_sum_tail_fuel n (AEOp Add acc e2) ts1)"
   by (auto simp: parse_sum_tail_fuel_def parse_product_fuel_def
-           split: list.split v3_tok.split option.split p_res.split)
+           split: option.split p_res.split)
+
+lemma parse_sum_tail_TMinus[simp]:
+  "parse_sum_tail_fuel (Suc n) acc (TMinus # ts') =
+     (case parse_product_fuel n ts' of
+        None \<Rightarrow> None
+      | Some (e2, ts1) \<Rightarrow> parse_sum_tail_fuel n (AEOp Sub acc e2) ts1)"
+  by (auto simp: parse_sum_tail_fuel_def parse_product_fuel_def
+           split: option.split p_res.split)
+
+lemma parse_sum_tail_other[simp]:
+  "ts = [] \<or> (hd ts \<noteq> TPlus \<and> hd ts \<noteq> TMinus) \<Longrightarrow>
+   parse_sum_tail_fuel (Suc n) acc ts = Some (acc, ts)"
+  by (cases ts; cases "hd ts"; simp add: parse_sum_tail_fuel_def)
 
 lemma parse_product_fuel_Suc[simp]:
   "parse_product_fuel (Suc n) ts =
@@ -45,61 +51,87 @@ lemma parse_product_fuel_Suc[simp]:
   by (auto simp: parse_product_fuel_def parse_atom_fuel_def parse_prod_tail_fuel_def
            split: option.split p_res.split)
 
-lemma parse_prod_tail_fuel_Suc[simp]:
-  "parse_prod_tail_fuel (Suc n) acc ts =
-     (case ts of
-        TMul # ts' \<Rightarrow>
-          (case parse_atom_fuel n ts' of
-             None \<Rightarrow> None
-           | Some (e2, ts1) \<Rightarrow> parse_prod_tail_fuel n (AEOp Mul acc e2) ts1)
-      | TDiv # ts' \<Rightarrow>
-          (case parse_atom_fuel n ts' of
-             None \<Rightarrow> None
-           | Some (e2, ts1) \<Rightarrow> parse_prod_tail_fuel n (AEOp Div acc e2) ts1)
-      | _ \<Rightarrow> Some (acc, ts))"
+lemma parse_prod_tail_TMul[simp]:
+  "parse_prod_tail_fuel (Suc n) acc (TMul # ts') =
+     (case parse_atom_fuel n ts' of
+        None \<Rightarrow> None
+      | Some (e2, ts1) \<Rightarrow> parse_prod_tail_fuel n (AEOp Mul acc e2) ts1)"
   by (auto simp: parse_prod_tail_fuel_def parse_atom_fuel_def
-           split: list.split v3_tok.split option.split p_res.split)
+           split: option.split p_res.split)
 
-lemma parse_atom_fuel_Suc[simp]:
-  "parse_atom_fuel (Suc n) ts =
-     (case ts of
-        TNumber s # ts' \<Rightarrow> map_option (\<lambda>r. (AEReal r, ts')) (parse_num_lit s)
-      | TMinus # TNumber s # ts'' \<Rightarrow> map_option (\<lambda>r. (AEReal (- r), ts'')) (parse_num_lit s)
-      | TRange a b # ts' \<Rightarrow> (if a < b then Some (AEDist (print_int a @ ''..'' @ print_int b), ts') else None)
-      | TKwDist # TLParen # ts'' \<Rightarrow>
-          (case parse_sum_fuel n ts'' of
-             Some (e, TRParen # ts''') \<Rightarrow> Some (ADistIndep e, ts''')
-           | _ \<Rightarrow> None)
-      | TLBrack # ts' \<Rightarrow>
-          (case parse_sum_fuel n ts' of
-             Some (e0, ts1) \<Rightarrow>
-               (case parse_vec_tail_fuel n ts1 of
-                  Some (es, ts2) \<Rightarrow> Some (AEVec (e0 # es), ts2)
-                | None \<Rightarrow> None)
-           | None \<Rightarrow> None)
-      | TIdent x # ts' \<Rightarrow> Some (AEVar x, ts')
-      | TLParen # ts' \<Rightarrow>
-          (case parse_sum_fuel n ts' of
-             Some (e, TRParen # ts'') \<Rightarrow> Some (e, ts'')
-           | _ \<Rightarrow> None)
+lemma parse_prod_tail_TDiv[simp]:
+  "parse_prod_tail_fuel (Suc n) acc (TDiv # ts') =
+     (case parse_atom_fuel n ts' of
+        None \<Rightarrow> None
+      | Some (e2, ts1) \<Rightarrow> parse_prod_tail_fuel n (AEOp Div acc e2) ts1)"
+  by (auto simp: parse_prod_tail_fuel_def parse_atom_fuel_def
+           split: option.split p_res.split)
+
+lemma parse_prod_tail_other[simp]:
+  "ts = [] \<or> (hd ts \<noteq> TMul \<and> hd ts \<noteq> TDiv) \<Longrightarrow>
+   parse_prod_tail_fuel (Suc n) acc ts = Some (acc, ts)"
+  by (cases ts; cases "hd ts"; simp add: parse_prod_tail_fuel_def)
+
+lemma parse_atom_TNumber[simp]:
+  "parse_atom_fuel (Suc n) (TNumber s # ts') =
+     map_option (\<lambda>r. (AEReal r, ts')) (parse_num_lit s)"
+  by (auto simp: parse_atom_fuel_def split: option.split)
+
+lemma parse_atom_TMinus_TNumber[simp]:
+  "parse_atom_fuel (Suc n) (TMinus # TNumber s # ts'') =
+     map_option (\<lambda>r. (AEReal (- r), ts'')) (parse_num_lit s)"
+  by (auto simp: parse_atom_fuel_def split: option.split)
+
+lemma parse_atom_TRange[simp]:
+  "parse_atom_fuel (Suc n) (TRange a b # ts') =
+     (if a < b then Some (AEDist (print_int a @ ''..'' @ print_int b), ts') else None)"
+  by (simp add: parse_atom_fuel_def)
+
+lemma parse_atom_TKwDist[simp]:
+  "parse_atom_fuel (Suc n) (TKwDist # TLParen # ts'') =
+     (case parse_sum_fuel n ts'' of
+        Some (e, TRParen # ts''') \<Rightarrow> Some (ADistIndep e, ts''')
       | _ \<Rightarrow> None)"
+  by (cases "parse_fuel n MSum ts''" rule: option.exhaust; simp add: parse_atom_fuel_def parse_sum_fuel_def)
+     (rename_tac pr, cases pr; rename_tac e rest; cases rest; simp, rename_tac t ts3, cases t; simp)
+
+lemma parse_atom_TLBrack[simp]:
+  "parse_atom_fuel (Suc n) (TLBrack # ts') =
+     (case parse_sum_fuel n ts' of
+        Some (e0, ts1) \<Rightarrow>
+          (case parse_vec_tail_fuel n ts1 of
+             Some (es, ts2) \<Rightarrow> Some (AEVec (e0 # es), ts2)
+           | None \<Rightarrow> None)
+      | None \<Rightarrow> None)"
   by (auto simp: parse_atom_fuel_def parse_sum_fuel_def parse_vec_tail_fuel_def
-           split: list.split v3_tok.split option.split p_res.split)
+           split: option.split p_res.split)
 
-lemma parse_vec_tail_fuel_Suc[simp]:
-  "parse_vec_tail_fuel (Suc n) ts =
-     (case ts of
-        TComma # ts' \<Rightarrow>
-          (case parse_sum_fuel n ts' of
-             Some (e, ts1) \<Rightarrow>
-               (case parse_vec_tail_fuel n ts1 of
-                  Some (es, ts2) \<Rightarrow> Some (e # es, ts2)
-                | None \<Rightarrow> None)
-           | None \<Rightarrow> None)
-      | TRBrack # ts' \<Rightarrow> Some ([], ts')
+lemma parse_atom_TIdent[simp]:
+  "parse_atom_fuel (Suc n) (TIdent x # ts') = Some (AEVar x, ts')"
+  by (simp add: parse_atom_fuel_def)
+
+lemma parse_atom_TLParen[simp]:
+  "parse_atom_fuel (Suc n) (TLParen # ts') =
+     (case parse_sum_fuel n ts' of
+        Some (e, TRParen # ts'') \<Rightarrow> Some (e, ts'')
       | _ \<Rightarrow> None)"
+  by (cases "parse_fuel n MSum ts'" rule: option.exhaust; simp add: parse_atom_fuel_def parse_sum_fuel_def)
+     (rename_tac pr, cases pr; rename_tac e rest; cases rest; simp, rename_tac t ts2, cases t; simp)
+
+lemma parse_vec_tail_TComma[simp]:
+  "parse_vec_tail_fuel (Suc n) (TComma # ts') =
+     (case parse_sum_fuel n ts' of
+        Some (e, ts1) \<Rightarrow>
+          (case parse_vec_tail_fuel n ts1 of
+             Some (es, ts2) \<Rightarrow> Some (e # es, ts2)
+           | None \<Rightarrow> None)
+      | None \<Rightarrow> None)"
   by (auto simp: parse_vec_tail_fuel_def parse_sum_fuel_def
-           split: list.split v3_tok.split option.split p_res.split)
+           split: option.split p_res.split)
+
+lemma parse_vec_tail_TRBrack[simp]:
+  "parse_vec_tail_fuel (Suc n) (TRBrack # ts') = Some ([], ts')"
+  by (simp add: parse_vec_tail_fuel_def)
 
 section \<open>Digit and Rational Literal Proofs\<close>
 
@@ -134,7 +166,13 @@ qed
 
 lemma nat_of_digits_append:
   "nat_of_digits (xs @ ys) = nat_of_digits xs * 10 ^ length ys + nat_of_digits ys"
-  by (simp add: nat_of_digits_def nat_of_digits_foldl_shift[unfolded nat_of_digits_def])
+proof -
+  have "nat_of_digits (xs @ ys) = foldl (\<lambda>acc c. 10 * acc + nat_of_digit c) (nat_of_digits xs) ys"
+    by (simp add: nat_of_digits_def foldl_append)
+  also have "... = nat_of_digits xs * 10 ^ length ys + nat_of_digits ys"
+    by (rule nat_of_digits_foldl_shift)
+  finally show ?thesis .
+qed
 
 lemma nat_of_digits_singleton[simp]:
   "nat_of_digits [c] = nat_of_digit c"
@@ -272,7 +310,7 @@ proof (cases "k \<ge> 0")
 next
   case False
   then show ?thesis
-    by (simp add: of_rat_divide of_rat_power power_int_def divide_inverse)
+    by (simp add: of_rat_divide of_rat_power power_int_def)
 qed
 
 theorem parse_num_lit_sound_real:
@@ -285,7 +323,7 @@ theorem parse_num_lit_sound_real:
 proof -
   let ?I = "takeWhile is_digit s"
   let ?r1 = "dropWhile is_digit s"
-  have d_I: "list_all is_digit ?I" by (simp add: list_all_iff set_takeWhileD)
+  have d_I: "list_all is_digit ?I" by (auto simp: list_all_iff dest: set_takeWhileD)
   show ?thesis
   proof (cases ?r1)
     case Nil
@@ -302,7 +340,7 @@ proof -
       case True
       let ?F = "takeWhile is_digit r1'"
       let ?r2 = "dropWhile is_digit r1'"
-      have d_F: "list_all is_digit ?F" by (simp add: list_all_iff set_takeWhileD)
+      have d_F: "list_all is_digit ?F" by (auto simp: list_all_iff dest: set_takeWhileD)
       from assms Cons True obtain E where
         ne: "?I \<noteq> [] \<or> ?F \<noteq> []" and pe: "parse_exp_part ?r2 = Some E"
         and r_eq: "r = (let M = nat_of_digits (?I @ ?F); k = E - int (length ?F)
@@ -496,7 +534,7 @@ proof -
   from quotient_of_denom_pos[OF assms] have dp: "d > 0" .
   from quotient_of_coprime[OF assms] have cp: "coprime n d" .
   from quotient_of_div[OF assms] have "r = of_int n / of_int d" .
-  then have "- r = Fract (- n) d" by (simp add: Fract_of_int_quotient minus_divide_left)
+  then have "- r = Fract (- n) d" by (simp add: Fract_of_int_quotient)
   moreover have "coprime (- n) d" using cp by simp
   ultimately show ?thesis using dp by (simp add: quotient_of_Fract)
 qed
@@ -897,8 +935,18 @@ lemma ok_after_no_num_cont:
   assumes "ok_after rest"
   shows "rest = [] \<or> (\<not> is_digit (hd rest) \<and> hd rest \<noteq> CHR ''.'' \<and>
                       hd rest \<noteq> CHR ''e'' \<and> hd rest \<noteq> CHR ''E'' \<and> \<not> is_ident_cont (hd rest))"
-  using assms
-  by (auto simp: ok_after_def is_digit_def is_ident_cont_def is_ident_start_def is_alpha_def ch_nl_def)
+proof (cases rest)
+  case Nil
+  then show ?thesis by simp
+next
+  case (Cons c cs)
+  with assms have c_in: "c = CHR '';'' \<or> c = CHR '','' \<or> c = CHR '')'' \<or> c = CHR '']'' \<or> c = CHR '' '' \<or> c = ch_nl"
+    by (auto simp: ok_after_def)
+  then have "\<not> is_digit c \<and> c \<noteq> CHR ''.'' \<and> c \<noteq> CHR ''e'' \<and> c \<noteq> CHR ''E'' \<and> \<not> is_ident_cont c"
+    unfolding is_digit_def is_ident_cont_def is_ident_start_def is_alpha_def ch_nl_def
+    by auto
+  with Cons show ?thesis by simp
+qed
 
 lemma lex_signed_int_digits:
   assumes "ds \<noteq> []" "list_all is_digit ds" "rest = [] \<or> \<not> is_digit (hd rest)"
