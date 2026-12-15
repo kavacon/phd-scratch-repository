@@ -75,7 +75,6 @@ def VDist_ConstOp : VDist_Op<"const", [Pure, ConstantLike]> {
   let summary = "exact rational constant";
   let arguments = (ins VDist_RatAttr:$value);
   let results = (outs VDist_Real:$result);
-  let hasCustomAssemblyFormat = 1;
   let hasFolder = 1;
 }
 
@@ -83,13 +82,11 @@ def VDist_DistOp : VDist_Op<"dist"> {
   let summary = "fresh independent real probability law instance";
   let arguments = (ins StrAttr:$law);
   let results = (outs Res<VDist_Dist, "independent random variable", [MemAlloc]>:$result);
-  let assemblyFormat = "$law attr-dict `:` type($result)";
 }
 
 class VDist_ArithOp<string mnemonic> : VDist_Op<mnemonic, [Pure]> {
   let arguments = (ins VDist_Any:$lhs, VDist_Any:$rhs);
   let results = (outs VDist_Any:$result);
-  let assemblyFormat = "$lhs `,` $rhs attr-dict `:` type($lhs) `,` type($rhs) `->` type($result)";
   let hasVerifier = 1;
   let hasFolder = 1;
 }
@@ -114,7 +111,6 @@ def VDist_DotOp : VDist_Op<"dot", [Pure]> {
   let summary = "strict inner product of two equal-length vectors";
   let arguments = (ins VDist_Vec:$lhs, VDist_Vec:$rhs);
   let results = (outs VDist_Scalar:$result);
-  let assemblyFormat = "$lhs `,` $rhs attr-dict `:` type($lhs) `,` type($rhs) `->` type($result)";
   let hasVerifier = 1;
 }
 
@@ -122,7 +118,6 @@ def VDist_VecOp : VDist_Op<"vec", [Pure]> {
   let summary = "construct a non-empty heterogeneous vector from scalar values";
   let arguments = (ins Variadic<VDist_Scalar>:$elements);
   let results = (outs VDist_Vec:$result);
-  let assemblyFormat = "`(` $elements `)` attr-dict `:` `(` type($elements) `)` `->` type($result)";
   let hasVerifier = 1;
 }
 
@@ -130,7 +125,6 @@ def VDist_ExtractOp : VDist_Op<"extract", [Pure]> {
   let summary = "extract a scalar component from a vector";
   let arguments = (ins VDist_Vec:$vec, I64Attr:$index);
   let results = (outs VDist_Scalar:$result);
-  let assemblyFormat = "$vec `[` $index `]` attr-dict `:` type($vec) `->` type($result)";
   let hasVerifier = 1;
 }
 
@@ -138,12 +132,10 @@ def VDist_InstanceOp : VDist_Op<"instance"> {
   let summary = "independent re-prepared instance of a computed random variable";
   let arguments = (ins VDist_Dist:$input);
   let results = (outs Res<VDist_Dist, "independent re-prepared random variable", [MemAlloc]>:$result);
-  let assemblyFormat = "$input attr-dict `:` type($input) `->` type($result)";
 }
 
 def VDist_ReturnOp : VDist_Op<"return", [Pure, HasParent<"::mlir::func::FuncOp">, ReturnLike, Terminator]> {
   let summary = "return a scalar value from a function";
   let arguments = (ins VDist_Scalar:$value);
-  let assemblyFormat = "$value attr-dict `:` type($value)";
   let hasVerifier = 1;
 }

@@ -1,11 +1,10 @@
-#include "Dialects.h"
-#include "mlir/IR/PatternMatch.h"
-#include "mlir/Transforms/InliningUtils.h"
+#include "ValueDist.h"
 #include "llvm/ADT/TypeSwitch.h"
 #include <cstdint>
 #include <limits>
 #include <numeric>
 #include <optional>
+#include <utility>
 
 using namespace mlir;
 using namespace spec_compiler::vdist;
@@ -19,14 +18,6 @@ using namespace spec_compiler::vdist;
 #include "ValueDistOps.cpp.inc"
 
 namespace {
-struct VDistInlinerInterface : DialectInlinerInterface {
-  using DialectInlinerInterface::DialectInlinerInterface;
-  bool isLegalToInline(Operation *, Region *, bool, IRMapping &) const final { return true; }
-  bool isLegalToInline(Region *, Region *, bool, IRMapping &) const final { return true; }
-};
-
-bool isScalarType(Type t) { return isa<RealType, DistType>(t); }
-
 Type scalarJoin(Type a, Type b) {
   if (isa<RealType>(a) && isa<RealType>(b))
     return a;
@@ -52,8 +43,9 @@ std::optional<Type> expectedBinaryType(StringRef opName, Type lhs, Type rhs) {
     return VecType::get(ctx, out);
   }
 
-  if (opName == "mul" && lhsVec && isScalarType(rhs)) {
+  if ((opName == "mul" || opName == "div") && lhsVec && isScalarType(rhs)) {
     SmallVector<Type> out;
+    out.reserve(lhsVec.getElements().size());
     for (Type a : lhsVec.getElements())
       out.push_back(scalarJoin(a, rhs));
     return VecType::get(ctx, out);
@@ -61,15 +53,9 @@ std::optional<Type> expectedBinaryType(StringRef opName, Type lhs, Type rhs) {
 
   if (opName == "mul" && isScalarType(lhs) && rhsVec) {
     SmallVector<Type> out;
+    out.reserve(rhsVec.getElements().size());
     for (Type b : rhsVec.getElements())
       out.push_back(scalarJoin(lhs, b));
-    return VecType::get(ctx, out);
-  }
-
-  if (opName == "div" && lhsVec && isScalarType(rhs)) {
-    SmallVector<Type> out;
-    for (Type a : lhsVec.getElements())
-      out.push_back(scalarJoin(a, rhs));
     return VecType::get(ctx, out);
   }
 
@@ -86,7 +72,22 @@ LogicalResult verifyArithOp(Op op, StringRef opName) {
   return success();
 }
 
-std::optional<RatAttr> makeReducedRat(MLIRContext *ctx, __int128 num, __int128 den) {
+template <typename Adaptor, typename CalcFn>
+OpFoldResult foldBinaryRat(MLIRContext *ctx, Adaptor adaptor, CalcFn &&calc) {
+  auto lhs = dyn_cast_or_null<RatAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<RatAttr>(adaptor.getRhs());
+  if (!lhs || !rhs)
+    return {};
+  auto [num, den] = calc(lhs, rhs);
+  if (auto folded = makeReducedRat(ctx, num, den))
+    return *folded;
+  return {};
+}
+} // namespace
+
+bool spec_compiler::vdist::isScalarType(Type t) { return isa<RealType, DistType>(t); }
+
+std::optional<RatAttr> spec_compiler::vdist::makeReducedRat(MLIRContext *ctx, __int128 num, __int128 den) {
   if (den == 0)
     return std::nullopt;
   if (den < 0) {
@@ -113,7 +114,6 @@ std::optional<RatAttr> makeReducedRat(MLIRContext *ctx, __int128 num, __int128 d
 
   return RatAttr::get(ctx, static_cast<int64_t>(num), static_cast<int64_t>(den));
 }
-} // namespace
 
 void VDistDialect::initialize() {
   addTypes<
@@ -128,7 +128,6 @@ void VDistDialect::initialize() {
 #define GET_OP_LIST
 #include "ValueDistOps.cpp.inc"
       >();
-  addInterfaces<VDistInlinerInterface>();
 }
 
 Operation *VDistDialect::materializeConstant(OpBuilder &builder, Attribute value, Type type, Location loc) {
@@ -176,81 +175,46 @@ LogicalResult RatAttr::verify(function_ref<InFlightDiagnostic()> emitError, int6
 
 OpFoldResult ConstOp::fold(FoldAdaptor adaptor) { return getValue(); }
 
-ParseResult ConstOp::parse(OpAsmParser &parser, OperationState &result) {
-  auto realTy = RealType::get(parser.getContext());
-  RatAttr valueAttr;
-  if (parser.parseAttribute(valueAttr, realTy, "value", result.attributes))
-    return failure();
-  if (parser.parseOptionalAttrDict(result.attributes))
-    return failure();
-  Type resultType = realTy;
-  if (succeeded(parser.parseOptionalColon())) {
-    if (parser.parseType(resultType))
-      return failure();
-  }
-  result.addTypes(resultType);
-  return success();
-}
-
-void ConstOp::print(OpAsmPrinter &p) {
-  p << " " << getValue();
-  p.printOptionalAttrDict((*this)->getAttrs(), {getValueAttrName()});
-  p << " : " << getType();
-}
-
 LogicalResult AddOp::verify() { return verifyArithOp(*this, "add"); }
 LogicalResult SubOp::verify() { return verifyArithOp(*this, "sub"); }
 LogicalResult MulOp::verify() { return verifyArithOp(*this, "mul"); }
 LogicalResult DivOp::verify() { return verifyArithOp(*this, "div"); }
 
 OpFoldResult AddOp::fold(FoldAdaptor adaptor) {
-  auto lhs = dyn_cast_or_null<RatAttr>(adaptor.getLhs());
-  auto rhs = dyn_cast_or_null<RatAttr>(adaptor.getRhs());
-  if (!lhs || !rhs)
-    return {};
-  __int128 num = static_cast<__int128>(lhs.getNum()) * rhs.getDen() +
-                 static_cast<__int128>(rhs.getNum()) * lhs.getDen();
-  __int128 den = static_cast<__int128>(lhs.getDen()) * rhs.getDen();
-  if (auto folded = makeReducedRat(getContext(), num, den))
-    return *folded;
-  return {};
+  return foldBinaryRat(getContext(), adaptor, [](RatAttr lhs, RatAttr rhs) {
+    __int128 num = static_cast<__int128>(lhs.getNum()) * rhs.getDen() +
+                   static_cast<__int128>(rhs.getNum()) * lhs.getDen();
+    __int128 den = static_cast<__int128>(lhs.getDen()) * rhs.getDen();
+    return std::pair<__int128, __int128>{num, den};
+  });
 }
 
 OpFoldResult SubOp::fold(FoldAdaptor adaptor) {
-  auto lhs = dyn_cast_or_null<RatAttr>(adaptor.getLhs());
-  auto rhs = dyn_cast_or_null<RatAttr>(adaptor.getRhs());
-  if (!lhs || !rhs)
-    return {};
-  __int128 num = static_cast<__int128>(lhs.getNum()) * rhs.getDen() -
-                 static_cast<__int128>(rhs.getNum()) * lhs.getDen();
-  __int128 den = static_cast<__int128>(lhs.getDen()) * rhs.getDen();
-  if (auto folded = makeReducedRat(getContext(), num, den))
-    return *folded;
-  return {};
+  return foldBinaryRat(getContext(), adaptor, [](RatAttr lhs, RatAttr rhs) {
+    __int128 num = static_cast<__int128>(lhs.getNum()) * rhs.getDen() -
+                   static_cast<__int128>(rhs.getNum()) * lhs.getDen();
+    __int128 den = static_cast<__int128>(lhs.getDen()) * rhs.getDen();
+    return std::pair<__int128, __int128>{num, den};
+  });
 }
 
 OpFoldResult MulOp::fold(FoldAdaptor adaptor) {
-  auto lhs = dyn_cast_or_null<RatAttr>(adaptor.getLhs());
-  auto rhs = dyn_cast_or_null<RatAttr>(adaptor.getRhs());
-  if (!lhs || !rhs)
-    return {};
-  __int128 num = static_cast<__int128>(lhs.getNum()) * rhs.getNum();
-  __int128 den = static_cast<__int128>(lhs.getDen()) * rhs.getDen();
-  if (auto folded = makeReducedRat(getContext(), num, den))
-    return *folded;
-  return {};
+  return foldBinaryRat(getContext(), adaptor, [](RatAttr lhs, RatAttr rhs) {
+    __int128 num = static_cast<__int128>(lhs.getNum()) * rhs.getNum();
+    __int128 den = static_cast<__int128>(lhs.getDen()) * rhs.getDen();
+    return std::pair<__int128, __int128>{num, den};
+  });
 }
 
 OpFoldResult DivOp::fold(FoldAdaptor adaptor) {
-  auto lhs = dyn_cast_or_null<RatAttr>(adaptor.getLhs());
   auto rhs = dyn_cast_or_null<RatAttr>(adaptor.getRhs());
-  if (!lhs || !rhs || rhs.getNum() == 0)
+  if (!rhs || rhs.getNum() == 0)
     return {};
-  __int128 num = static_cast<__int128>(lhs.getNum()) * rhs.getDen();
-  __int128 den = static_cast<__int128>(lhs.getDen()) * rhs.getNum();
-  if (auto folded = makeReducedRat(getContext(), num, den))
-    return *folded;
-  return {};
+  return foldBinaryRat(getContext(), adaptor, [](RatAttr lhs, RatAttr rhs) {
+    __int128 num = static_cast<__int128>(lhs.getNum()) * rhs.getDen();
+    __int128 den = static_cast<__int128>(lhs.getDen()) * rhs.getNum();
+    return std::pair<__int128, __int128>{num, den};
+  });
 }
 
 LogicalResult DotOp::verify() {

@@ -8,13 +8,12 @@
 // Explicitly forbidden (never implemented here): `0 * x -> 0`, `x * 0 -> 0`, `x - x -> 0`,
 // and any folding or removal of `vdist.instance`.
 
-#include "Dialects.h"
+#include "ValueDist.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/IR/PatternMatch.h"
 #include "mlir/Pass/Pass.h"
 #include "mlir/Transforms/GreedyPatternRewriteDriver.h"
 #include <cstdint>
-#include <limits>
 #include <numeric>
 #include <optional>
 
@@ -22,8 +21,6 @@ using namespace mlir;
 using namespace spec_compiler::vdist;
 
 namespace {
-
-bool isScalarType(Type t) { return isa<RealType, DistType>(t); }
 
 std::optional<RatAttr> getConstRat(Value v) {
   if (auto c = v.getDefiningOp<ConstOp>())
@@ -44,34 +41,6 @@ bool isZeroVec(Value v) {
 }
 
 bool isZeroConstOrVec(Value v) { return isZeroConst(v) || isZeroVec(v); }
-
-std::optional<RatAttr> makeReducedRat(MLIRContext *ctx, __int128 num, __int128 den) {
-  if (den == 0)
-    return std::nullopt;
-  if (den < 0) {
-    num = -num;
-    den = -den;
-  }
-  if (num == 0)
-    return RatAttr::get(ctx, 0, 1);
-
-  unsigned __int128 absNum = num < 0 ? static_cast<unsigned __int128>(-num) : static_cast<unsigned __int128>(num);
-  unsigned __int128 absDen = static_cast<unsigned __int128>(den);
-  while (absDen != 0) {
-    unsigned __int128 rem = absNum % absDen;
-    absNum = absDen;
-    absDen = rem;
-  }
-  __int128 g = static_cast<__int128>(absNum);
-  num /= g;
-  den /= g;
-
-  if (num < std::numeric_limits<int64_t>::min() || num > std::numeric_limits<int64_t>::max() ||
-      den < 1 || den > std::numeric_limits<int64_t>::max())
-    return std::nullopt;
-
-  return RatAttr::get(ctx, static_cast<int64_t>(num), static_cast<int64_t>(den));
-}
 
 bool matchLinearOffset(Value v, Value &base, RatAttr &offset, int &sign) {
   if (auto add = v.getDefiningOp<AddOp>()) {
@@ -106,6 +75,8 @@ bool matchLinearOffset(Value v, Value &base, RatAttr &offset, int &sign) {
 
 LogicalResult rewriteLinearCombine(Operation *op, Type resultType, Value innerVal, int sign2, RatAttr c2,
                                    PatternRewriter &rewriter) {
+  if (c2.getNum() == 0)
+    return failure();
   Value x;
   RatAttr c1;
   int sign1 = 0;
@@ -128,7 +99,8 @@ LogicalResult rewriteLinearCombine(Operation *op, Type resultType, Value innerVa
 
   MLIRContext *ctx = op->getContext();
   if (num > 0) {
-    auto rat = makeReducedRat(ctx, num, den);
+    // Fallback when -num overflows int64_t (i.e. num == INT64_MIN over den == 1): emit x + c.
+  auto rat = makeReducedRat(ctx, num, den);
     if (!rat)
       return failure();
     auto cOp = rewriter.create<ConstOp>(op->getLoc(), RealType::get(ctx), *rat);
@@ -142,6 +114,7 @@ LogicalResult rewriteLinearCombine(Operation *op, Type resultType, Value innerVa
     return success();
   }
 
+  // Fallback when -num overflows int64_t (i.e. num == INT64_MIN over den == 1): emit x + c.
   auto rat = makeReducedRat(ctx, num, den);
   if (!rat)
     return failure();
@@ -206,8 +179,6 @@ struct SubCombineConstPattern : OpRewritePattern<SubOp> {
 
 struct VDistRewritesPass : PassWrapper<VDistRewritesPass, OperationPass<func::FuncOp>> {
   MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(VDistRewritesPass)
-  VDistRewritesPass() = default;
-  VDistRewritesPass(const VDistRewritesPass &other) : PassWrapper(other) {}
 
   StringRef getArgument() const final { return "vdist-rewrites"; }
   StringRef getDescription() const final {

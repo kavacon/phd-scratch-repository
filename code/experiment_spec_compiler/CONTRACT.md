@@ -40,13 +40,13 @@ atom           ::= number                                           -> AEReal
                  | "[" expr ("," expr)* "]"                         -> AEVec (non-empty)
                  | ident                                            -> AEVar
                  | "(" expr ")"
-number         ::= NUMBER | "-" NUMBER
+number         ::= ["-"] literal
 ```
 
 - **Lexical & distribution rules (`SourceSyntax.thy`):**
   - `ident`: `[a-zA-Z_][a-zA-Z0-9_]*`, excluding reserved keyword `return` (`dist` is an ordinary identifier).
-  - `NUMBER`: standard decimal/scientific forms (`0`, `42`, `1.5`, `.5`, `1.`, `1e-3`, `2.5E+2`, `-3.25`, etc.), converted directly in Isabelle via `parse_num_lit` to exact `Rat.Fract` without IEEE-754 float conversion. General unary `-` on non-literals (`-a`, `-(1 + 2)`, `-[1, 2]`) is rejected to match `Syntax.thy` directly (write `0 - a` or `-1 * v` instead).
-  - `range`: `SIGNED_INT WS? ".." WS? SIGNED_INT` (higher lexer priority than `NUMBER`/`-` so `0..4` does not lex as `0.` and `-2..3` lexes cleanly), requiring `start < stop`; invalid ranges such as `3..3`, `4..0`, or non-integer bounds `0..1.5` fail parsing. Maps to `AEDist "<start>..<stop>"` (`TScalar TDist`).
+  - `number`: optional `-` immediately followed by standard decimal/scientific literal (`0`, `42`, `1.5`, `.5`, `1.`, `1e-3`, `2.5E+2`, `-3.25`, etc.), converted directly in Isabelle via `parse_num_lit` to exact `Rat.Fract` without IEEE-754 float conversion. General unary `-` on non-literals (`-a`, `-(1 + 2)`, `-[1, 2]`) is rejected to match `Syntax.thy` directly (write `0 - a` or `-1 * v` instead).
+  - `range`: `<int> ".." <int>` with optional whitespace around `..` (higher lexer priority than numeric literals/`-` so `0..4` does not lex as `0.` and `-2..3` lexes cleanly), requiring `start < stop`; invalid ranges such as `3..3`, `4..0`, or non-integer bounds `0..1.5` fail parsing. Maps to `AEDist "<start>..<stop>"` (`TScalar TDist`).
   - `<expr>`: unconditionally parses as `ADistIndep expr`, type-checked under `T_Dist_Indep` (`expr` must have type `TScalar TDist`, returning `TScalar TDist`). Wrapping arithmetic `sum` inside `<...>` keeps future `S2` `<`/`>` comparisons (`a < b`, `<a> > 2`, `a < <b>`) unambiguous LL(1) as long as `<<`/`>>` bitshifts are not introduced.
   - Operator precedence: `*`, `/` (left-assoc) > `+`, `-` (left-assoc).
   - Whitespace (` `, `\t`, `\n`, `\r`) and `//` line comments are ignored.
@@ -99,7 +99,7 @@ Plus `"memref.alloca"() <{operandSegmentSizes = array<i32: 0, 0>}> : () -> memre
 
 ### Pass Spine (`spec-compiler-opt --mlir-print-op-generic`)
 - **Stage 1 Zero-Rewrite Spine** (all passes independently switchable):
-  1. `--mem2reg` (stock)
+  1. `--mem2reg` (stock + rank-0 vdist promotion)
   2. `--sccp` (stock)
   3. `--cse` (stock)
   4. `--canonicalize` (stock)
@@ -145,14 +145,15 @@ Plus `"memref.alloca"() <{operandSegmentSizes = array<i32: 0, 0>}> : () -> memre
   - Portable Linux/macOS prefix detection (`/usr/lib/llvm-19`, `/usr/lib/llvm-20`, `/opt/homebrew/opt/llvm`), bounded Ninja (`-j "${NINJA_JOBS:-4}"`).
   - Output binary: `code/build/experiment_spec_compiler/spec-compiler-opt`.
 - **Python thin runner (`code/experiment_spec_compiler/python/experiment_spec_compiler/`):**
+  - Modules: `__init__.py`, `validator.py`, `pipeline.py`, `cli.py`.
   - Zero `lark`, `xdsl`, `Fraction`, or S-expression dependencies.
-  - Run tests from `code/`: `. ./env.sh && .venv/bin/python -m pytest experiment_spec_compiler/tests` (or `unittest discover`) and `./test.sh`.
+  - Run tests from `code/`: `. ./env.sh && .venv/bin/python -m unittest discover -v -s experiment_spec_compiler/tests -t experiment_spec_compiler`.
 
 ---
 
 ## 5. Verification Corpus & Gate Fixtures
 
-### Positive Corpus (9 fixtures — must certify `CERTIFIED` with rewrites OFF and ON)
+### Positive Corpus (9 categories (23 fixtures) — must certify `CERTIFIED` with rewrites OFF and ON)
 1. Pure real arithmetic & constant folding: `x = 2 + 3; return x * 4;`
 2. Independent distributions: `a = 0..4; b = 0..4; return a - b;`
 3. Sharing via bare-name assignment: `a = 0..4; b = a; return a - b;`

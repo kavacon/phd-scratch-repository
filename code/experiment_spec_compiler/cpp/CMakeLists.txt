@@ -33,6 +33,7 @@ add_public_tablegen_target(ValueDistIncGen)
 add_llvm_executable(spec-compiler-opt
   spec-compiler-opt.cpp
   ValueDist.cpp
+  Mem2Reg.cpp
   Instances.cpp
   Rewrites.cpp
 )
@@ -41,13 +42,7 @@ set_target_properties(spec-compiler-opt PROPERTIES
 )
 add_dependencies(spec-compiler-opt ValueDistIncGen)
 
-get_property(dialect_libs GLOBAL PROPERTY MLIR_DIALECT_LIBS)
-get_property(conversion_libs GLOBAL PROPERTY MLIR_CONVERSION_LIBS)
 target_link_libraries(spec-compiler-opt PRIVATE
-  ${dialect_libs}
-  ${conversion_libs}
-  MLIRFuncInlinerExtension
-  MLIRFuncTransforms
   MLIRFuncDialect
   MLIRMemRefDialect
   MLIRIR

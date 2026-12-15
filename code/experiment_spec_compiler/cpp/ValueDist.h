@@ -10,6 +10,7 @@
 #include "mlir/IR/OpDefinition.h"
 #include "mlir/Interfaces/ControlFlowInterfaces.h"
 #include "mlir/Interfaces/SideEffectInterfaces.h"
+#include <optional>
 
 #include "ValueDistDialect.h.inc"
 #define GET_TYPEDEF_CLASSES
@@ -22,6 +23,11 @@
 #include "ValueDistOps.h.inc"
 
 namespace spec_compiler {
+namespace vdist {
+bool isScalarType(mlir::Type t);
+std::optional<RatAttr> makeReducedRat(mlir::MLIRContext *ctx, __int128 num, __int128 den);
+} // namespace vdist
+
 void registerVDistMem2Reg();
 void registerVDistInstances();
 void registerVDistRewrites();

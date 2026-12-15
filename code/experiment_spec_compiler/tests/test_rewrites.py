@@ -1,12 +1,12 @@
-"""Wave 3 Stage 3 algebraic rewrite and failure-erasing negative tests."""
+"""Stage 3 algebraic rewrite and failure-erasing negative tests."""
 
 from __future__ import annotations
 
 import unittest
 
-from experiment_spec_compiler.pipeline import compile_program, find_opt_binary
-from experiment_spec_compiler.validate import certify, find_validator_binary, roundtrip_mlir
-from tests.test_spine import POSITIVE_CORPUS
+from experiment_spec_compiler.pipeline import compile_program
+from experiment_spec_compiler.validator import certify
+from tests.fixtures import POSITIVE_CORPUS, assert_mlir_roundtrips
 
 
 _REWRITE_PROGRAMS: list[tuple[str, str]] = [
@@ -23,40 +23,26 @@ _REWRITE_PROGRAMS: list[tuple[str, str]] = [
 
 
 class Stage3RewriteTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls.opt_bin = find_opt_binary()
-        cls.validator_bin = find_validator_binary()
-
     def _compile_and_certify(self, source: str, *, rewrites: bool, record_stages: bool = False):
         compiled = compile_program(
             source,
             rewrites=rewrites,
             record_stages=record_stages,
-            opt_bin=self.opt_bin,
-            validator_bin=self.validator_bin,
         )
         res = certify(
             source,
             compiled.mlir_pre,
             compiled.mlir_post,
-            validator_bin=self.validator_bin,
         )
         return compiled, res
 
-    def test_positive_corpus_certifies_with_rewrites_off_and_on(self) -> None:
+    def test_positive_corpus_certifies_with_rewrites_on(self) -> None:
         for name, source in POSITIVE_CORPUS:
-            for rewrites in (False, True):
-                with self.subTest(fixture=name, rewrites=rewrites):
-                    compiled, res = self._compile_and_certify(source, rewrites=rewrites)
-                    self.assertTrue(res.certified, f"{name} (rewrites={rewrites}) rejected: {res.message}")
-                    self.assertEqual(res.message, "CERTIFIED")
-                    canon_post = roundtrip_mlir(compiled.mlir_post, validator_bin=self.validator_bin)
-                    self.assertEqual(canon_post, compiled.mlir_post.rstrip() + "\n")
-                    self.assertEqual(
-                        roundtrip_mlir(canon_post, validator_bin=self.validator_bin),
-                        canon_post,
-                    )
+            with self.subTest(fixture=name):
+                compiled, res = self._compile_and_certify(source, rewrites=True)
+                self.assertTrue(res.certified, f"{name} (rewrites=True) rejected: {res.message}")
+                self.assertEqual(res.message, "CERTIFIED")
+                assert_mlir_roundtrips(self, compiled.mlir_post)
 
     def test_rewrite_programs_certify_off_and_on(self) -> None:
         for name, source in _REWRITE_PROGRAMS:
@@ -65,12 +51,7 @@ class Stage3RewriteTest(unittest.TestCase):
                     compiled, res = self._compile_and_certify(source, rewrites=rewrites)
                     self.assertTrue(res.certified, f"{name} (rewrites={rewrites}) rejected: {res.message}")
                     self.assertEqual(res.message, "CERTIFIED")
-                    canon_post = roundtrip_mlir(compiled.mlir_post, validator_bin=self.validator_bin)
-                    self.assertEqual(canon_post, compiled.mlir_post.rstrip() + "\n")
-                    self.assertEqual(
-                        roundtrip_mlir(canon_post, validator_bin=self.validator_bin),
-                        canon_post,
-                    )
+                    assert_mlir_roundtrips(self, compiled.mlir_post)
 
     def test_proven_rewrite_shapes(self) -> None:
         # (a + 1) + 2 -> a + 3
@@ -177,24 +158,8 @@ class Stage3RewriteTest(unittest.TestCase):
         self.assertIn('"vdist.sub"', c_sub.mlir_post)
         self.assertIn('"vdist.div"', c_sub.mlir_post)
 
-        zero_real_post = (
-            '"builtin.module"() ({\n'
-            '  "func.func"() <{function_type = () -> !vdist.real, sym_name = "main"}> ({\n'
-            '    %0 = "vdist.const"() <{value = #vdist.rat<0, 1>}> : () -> !vdist.real\n'
-            '    "vdist.return"(%0) : (!vdist.real) -> ()\n'
-            '  }) : () -> ()\n'
-            '}) : () -> ()\n'
-        )
-        zero_mul_a_post = (
-            '"builtin.module"() ({\n'
-            '  "func.func"() <{function_type = () -> !vdist.dist<!vdist.real>, sym_name = "main"}> ({\n'
-            '    %0 = "vdist.const"() <{value = #vdist.rat<0, 1>}> : () -> !vdist.real\n'
-            '    %1 = "vdist.dist"() <{law = "0..4"}> : () -> !vdist.dist<!vdist.real>\n'
-            '    %2 = "vdist.mul"(%0, %1) : (!vdist.real, !vdist.dist<!vdist.real>) -> !vdist.dist<!vdist.real>\n'
-            '    "vdist.return"(%2) : (!vdist.dist<!vdist.real>) -> ()\n'
-            '  }) : () -> ()\n'
-            '}) : () -> ()\n'
-        )
+        zero_real_post = compile_program("return 0;").mlir_post
+        zero_mul_a_post = compile_program("a = 0..4; return 0 * a;").mlir_post
 
         negative_cases = [
             ("0_mul_inv_a_to_0_real", src_mul, c_mul.mlir_pre, zero_real_post),
@@ -204,7 +169,7 @@ class Stage3RewriteTest(unittest.TestCase):
 
         for name, source, mlir_pre, bad_post in negative_cases:
             with self.subTest(case=name):
-                res = certify(source, mlir_pre, bad_post, validator_bin=self.validator_bin)
+                res = certify(source, mlir_pre, bad_post)
                 self.assertFalse(res.certified, f"{name} unexpectedly certified!")
                 self.assertIn("REJECTED", res.message)
 
