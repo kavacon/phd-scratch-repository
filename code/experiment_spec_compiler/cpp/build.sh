@@ -58,4 +58,4 @@ cmake -S . -B "$BUILD" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DMLIR_DIR="$LLVM/lib/cmake/mlir" \
   -DLLVM_DIR="$LLVM/lib/cmake/llvm"
-cmake --build "$BUILD"
+cmake --build "$BUILD" -- -j "${NINJA_JOBS:-4}"

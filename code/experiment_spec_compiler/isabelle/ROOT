@@ -3,4 +3,9 @@ session Spec_Compiler_Validator = Big_Step_RV_Semantics +
   theories
     DistIR
     Validator
+    SourceSyntax
+    SourceSyntaxProofs
+    MLIRSyntax
+    MLIRSyntaxProofs
+    Elaborate
     Export

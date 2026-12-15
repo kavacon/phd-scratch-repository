@@ -1,21 +1,24 @@
-"""End-to-end tests for the Stage 1/2 spine and all 9 positive corpus fixtures."""
+"""End-to-end tests for the Stage 1/2 spine, generic MLIR codec, and all 9 positive corpus fixtures."""
 
 from __future__ import annotations
 
-from fractions import Fraction
+import subprocess
+import tempfile
+from pathlib import Path
 import unittest
 
 from experiment_spec_compiler.elaborate import (
-    EDist,
-    EDistIndep,
-    EReal,
-    EVar,
     ElaborationError,
     ParseError,
-    parse,
+    elaborate,
 )
 from experiment_spec_compiler.pipeline import compile_program
-from experiment_spec_compiler.validate import certify, find_validator_binary, to_sexpr
+from experiment_spec_compiler.validate import (
+    certify,
+    find_validator_binary,
+    roundtrip_mlir,
+    roundtrip_src,
+)
 
 POSITIVE_CORPUS: list[tuple[str, str]] = [
     ("1_pure_real_const_fold", "x = 2 + 3; return x * 4;"),
@@ -51,65 +54,51 @@ POSITIVE_CORPUS: list[tuple[str, str]] = [
 ]
 
 
-def _has_balanced_parens(text: str) -> bool:
-    depth = 0
-    in_str = False
-    esc = False
-    for ch in text:
-        if esc:
-            esc = False
-        elif in_str:
-            if ch == "\\":
-                esc = True
-            elif ch == '"':
-                in_str = False
-        elif ch == '"':
-            in_str = True
-        elif ch == "(":
-            depth += 1
-        elif ch == ")":
-            depth -= 1
-            if depth < 0:
-                return False
-    return depth == 0 and not in_str
-
-
 class SpineCorpusTest(unittest.TestCase):
-    def test_positive_corpus_compile_and_sexpr(self) -> None:
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.validator_bin = find_validator_binary()
+
+    def test_positive_corpus_compile_and_generic_mlir(self) -> None:
         results = {}
         for name, source in POSITIVE_CORPUS:
             with self.subTest(fixture=name):
-                compiled = compile_program(source)
-                sexpr = to_sexpr(compiled.elaboration.prog, compiled.mlir_pre, compiled.mlir_post)
-                self.assertTrue(sexpr.startswith("(certify (prog "))
-                self.assertTrue(_has_balanced_parens(sexpr))
-                results[name] = (compiled, sexpr)
+                compiled = compile_program(source, validator_bin=self.validator_bin)
+                self.assertIn('"builtin.module"()', compiled.mlir_pre)
+                self.assertIn('"func.func"()', compiled.mlir_pre)
+                self.assertIn('"vdist.return"(', compiled.mlir_pre)
+                self.assertIn('"builtin.module"()', compiled.mlir_post)
+                self.assertIn('"func.func"()', compiled.mlir_post)
+                self.assertIn('"vdist.return"(', compiled.mlir_post)
+                results[name] = compiled
 
-        # Fixture 1: constant folding 2 + 3 -> 5, * 4 -> 20
-        self.assertIn("#vdist.rat<20, 1>", results["1_pure_real_const_fold"][0].mlir_post)
-        self.assertIn("(rat -3 2)", results["1b_negative_rational"][1])
+        # Fixture 1: constant folding 2 + 3 -> 5, * 4 -> 20; alloca promoted out
+        self.assertIn('"memref.alloca"()', results["1_pure_real_const_fold"].mlir_pre)
+        self.assertNotIn('"memref.alloca"', results["1_pure_real_const_fold"].mlir_post)
+        self.assertIn("#vdist.rat<20, 1>", results["1_pure_real_const_fold"].mlir_post)
+        self.assertIn("#vdist.rat<-3, 2>", results["1b_negative_rational"].mlir_pre)
+        self.assertIn("#vdist.rat<-3, 2>", results["1b_negative_rational"].mlir_post)
 
         # Fixture 2 vs 3: independent dists stay 2 vdist.dist ops; shared stays 1
-        self.assertEqual(results["2_independent_dists"][0].mlir_post.count("vdist.dist "), 2)
-        self.assertEqual(results["3_sharing_bare_assign"][0].mlir_post.count("vdist.dist "), 1)
+        self.assertEqual(results["2_independent_dists"].mlir_post.count('"vdist.dist"'), 2)
+        self.assertEqual(results["3_sharing_bare_assign"].mlir_post.count('"vdist.dist"'), 1)
 
         # Fixture 4a / 5a: uniform SAssign keeps correlation (1 vdist.dist "0..4", 0 vdist.instance)
         for corr_name in ("4a_correlated_computed_assign", "5a_correlated_add_zero"):
-            compiled, sexpr = results[corr_name]
-            self.assertNotIn("vdist.instance", compiled.mlir_pre)
-            self.assertNotIn("vdist.instance", compiled.mlir_post)
-            self.assertNotIn("(indep ", sexpr)
-            self.assertEqual(compiled.mlir_post.count('vdist.dist "0..4"'), 1)
+            compiled = results[corr_name]
+            self.assertNotIn('"vdist.instance"', compiled.mlir_pre)
+            self.assertNotIn('"vdist.instance"', compiled.mlir_post)
+            self.assertEqual(compiled.mlir_post.count('law = "0..4"'), 1)
 
         # Referential transparency: t = a + 1; return t + a; == return (a + 1) + a;
-        c_temp, _ = results["4e_ref_transparent_temp"]
-        c_inline, _ = results["4f_ref_transparent_inline"]
-        self.assertNotIn("vdist.instance", c_temp.mlir_pre)
+        c_temp = results["4e_ref_transparent_temp"]
+        c_inline = results["4f_ref_transparent_inline"]
+        self.assertNotIn('"vdist.instance"', c_temp.mlir_pre)
         self.assertEqual(c_temp.mlir_post, c_inline.mlir_post)
-        self.assertEqual(c_temp.mlir_post.count('vdist.dist "0..4"'), 1)
+        self.assertEqual(c_temp.mlir_post.count('law = "0..4"'), 1)
 
-        # Explicit independence via dist(...): emits vdist.instance in MLIR_pre,
-        # serialises (indep ...), and resolves to 2 independent vdist.dist "0..4" ops in MLIR_post
+        # Explicit independence via dist(...): emits vdist.instance in MLIR_pre
+        # and resolves to 2 independent vdist.dist "0..4" ops in MLIR_post
         for indep_name in (
             "4b_explicit_indep_computed",
             "4c_explicit_indep_bare",
@@ -117,55 +106,57 @@ class SpineCorpusTest(unittest.TestCase):
             "5b_explicit_indep_add_zero",
             "7b_vectors_componentwise_indep",
         ):
-            compiled, sexpr = results[indep_name]
-            self.assertIn("vdist.instance", compiled.mlir_pre)
-            self.assertIn("(indep ", sexpr)
-            self.assertNotIn("vdist.instance", compiled.mlir_post)
-            self.assertEqual(compiled.mlir_post.count('vdist.dist "0..4"'), 2)
+            compiled = results[indep_name]
+            self.assertIn('"vdist.instance"', compiled.mlir_pre)
+            self.assertNotIn('"vdist.instance"', compiled.mlir_post)
+            self.assertEqual(compiled.mlir_post.count('law = "0..4"'), 2)
 
-        self.assertEqual(results["4d_explicit_indep_nested"][0].mlir_pre.count("vdist.instance"), 2)
-        self.assertEqual(results["7b_vectors_componentwise_indep"][0].mlir_pre.count("vdist.instance"), 1)
+        self.assertEqual(results["4d_explicit_indep_nested"].mlir_pre.count('"vdist.instance"'), 2)
+        self.assertEqual(results["7b_vectors_componentwise_indep"].mlir_pre.count('"vdist.instance"'), 1)
 
         # Fixture 8a: division by zero is never constant-folded
-        self.assertIn("vdist.div", results["8a_failure_div_zero"][0].mlir_post)
-        # Fixture 8c/8d: unused 1 / 0 is dropped by DCE; SExpr serialises as (expr ...)
-        self.assertNotIn("vdist.div", results["8c_failure_unused_dce"][0].mlir_post)
-        self.assertIn("(expr (op div ", results["8d_dead_sexpr_stmt"][1])
-        self.assertNotIn("vdist.div", results["8d_dead_sexpr_stmt"][0].mlir_post)
+        self.assertIn('"vdist.div"', results["8a_failure_div_zero"].mlir_post)
+        # Fixture 8c/8d: unused 1 / 0 is dropped by DCE
+        self.assertIn('"vdist.div"', results["8c_failure_unused_dce"].mlir_pre)
+        self.assertNotIn('"vdist.div"', results["8c_failure_unused_dce"].mlir_post)
+        self.assertIn('"vdist.div"', results["8d_dead_sexpr_stmt"].mlir_pre)
+        self.assertNotIn('"vdist.div"', results["8d_dead_sexpr_stmt"].mlir_post)
         # Fixture 9: shadowed 0..4 is dropped by DCE
-        self.assertNotIn("vdist.dist", results["9_dead_code_and_shadowing"][0].mlir_post)
-        # Fixture 7c: dot product + alloca/store/load present in MLIR_pre and absent in MLIR_post
-        self.assertIn("(dot ", results["7c_vectors_dot_direct"][1])
-        self.assertIn("(alloca ", results["1_pure_real_const_fold"][1])
-        # to_sexpr accepts raw source string identically to Prog
-        src = "x = 2 + 3; return x * 4;"
-        c0 = results["1_pure_real_const_fold"][0]
-        self.assertEqual(to_sexpr(src, c0.mlir_pre, c0.mlir_post), results["1_pure_real_const_fold"][1])
+        self.assertIn('"vdist.dist"', results["9_dead_code_and_shadowing"].mlir_pre)
+        self.assertNotIn('"vdist.dist"', results["9_dead_code_and_shadowing"].mlir_post)
+        # Fixture 7c: dot product present in both pre and post
+        self.assertIn('"vdist.dot"', results["7c_vectors_dot_direct"].mlir_pre)
+        self.assertIn('"vdist.dot"', results["7c_vectors_dot_direct"].mlir_post)
 
-    def test_dist_indep_parsing_and_typing(self) -> None:
-        self.assertEqual(parse("a = 0..4; return a;").stmts[0].expr, EDist("0..4"))
-        self.assertEqual(parse("a = 0 .. 4; return a;").stmts[0].expr, EDist("0..4"))
-        self.assertEqual(parse("a = -2..3; return a;").stmts[0].expr, EDist("-2..3"))
+    def test_dist_indep_parsing_and_number_forms(self) -> None:
+        # Distribution ranges & comments
+        for src, expected_law in (
+            ("a = 0..4; return a;", 'law = "0..4"'),
+            ("a = 0 .. 4; return a;", 'law = "0..4"'),
+            ("a = -2..3; return a;", 'law = "-2..3"'),
+            ("// comment\nb = dist(0..4); // trailing\nreturn b;", 'law = "0..4"'),
+        ):
+            with self.subTest(src=src):
+                pre = elaborate(src, validator_bin=self.validator_bin).mlir_pre
+                self.assertIn(expected_law, pre)
 
-        prog_indep = parse("a = 0..4; b = dist(a); return b;")
-        self.assertEqual(prog_indep.stmts[1].expr, EDistIndep(EVar("a")))
-
-        prog_indep_range = parse("// comment\nb = dist(0..4); // trailing\nreturn b;")
-        self.assertEqual(prog_indep_range.stmts[0].expr, EDistIndep(EDist("0..4")))
-
-        # Standard Lark NUMBER forms parse directly to exact Fraction without float loss
-        for literal, expected in (
-            ("1.5", Fraction(3, 2)),
-            ("-1.5", Fraction(-3, 2)),
-            (".5", Fraction(1, 2)),
-            ("-.5", Fraction(-1, 2)),
-            ("1.", Fraction(1, 1)),
-            ("0.1", Fraction(1, 10)),
-            ("1e-6", Fraction(1, 1_000_000)),
-            ("0.1234567890123456789", Fraction("0.1234567890123456789")),
+        # Standard NUMBER forms parse directly to exact #vdist.rat<num, den> without float loss
+        for literal, expected_rat in (
+            ("1.5", "#vdist.rat<3, 2>"),
+            ("-1.5", "#vdist.rat<-3, 2>"),
+            (".5", "#vdist.rat<1, 2>"),
+            ("-.5", "#vdist.rat<-1, 2>"),
+            ("1.", "#vdist.rat<1, 1>"),
+            ("0.1", "#vdist.rat<1, 10>"),
+            ("1e-3", "#vdist.rat<1, 1000>"),
+            ("2.5E+2", "#vdist.rat<250, 1>"),
+            ("-3.25", "#vdist.rat<-13, 4>"),
+            ("1e-6", "#vdist.rat<1, 1000000>"),
+            ("0.1234567890123456789", "#vdist.rat<1234567890123456789, 10000000000000000000>"),
         ):
             with self.subTest(literal=literal):
-                self.assertEqual(parse(f"return {literal};").ret, EReal(expected))
+                pre = elaborate(f"return {literal};", validator_bin=self.validator_bin).mlir_pre
+                self.assertIn(expected_rat, pre)
 
         # Signed literals and arithmetic with inline DISTRIBUTION expressions
         for src in (
@@ -177,13 +168,12 @@ class SpineCorpusTest(unittest.TestCase):
             "return 2 * (0..4);",
         ):
             with self.subTest(src=src):
-                compiled = compile_program(src)
-                self.assertEqual(
-                    certify(compiled.elaboration.prog, compiled.mlir_pre, compiled.mlir_post).message,
-                    "CERTIFIED",
-                )
+                compiled = compile_program(src, validator_bin=self.validator_bin)
+                res = certify(src, compiled.mlir_pre, compiled.mlir_post, validator_bin=self.validator_bin)
+                self.assertTrue(res.certified, res.message)
+                self.assertEqual(res.message, "CERTIFIED")
 
-        # General unary '-' on non-literals is excluded to match Syntax.thy directly
+        # General unary '-' on non-literals and non-Syntax.thy constructs must fail parsing
         for bad_syntax in (
             "a = 0..4; return -a;",
             "return -(1 + 2);",
@@ -201,35 +191,118 @@ class SpineCorpusTest(unittest.TestCase):
         ):
             with self.subTest(bad_syntax=bad_syntax):
                 with self.assertRaises(ParseError):
-                    parse(bad_syntax)
+                    elaborate(bad_syntax, validator_bin=self.validator_bin)
 
         for bad_source in (
             "b = dist(u); return b;",
             "a = 5; b = dist(a); return b;",
             "return dist(5);",
             "a = [0..4, 1]; b = dist(a); return b;",
+            "a = [1, 2]; return a / [1, 2];",
+            "a = [1, 2]; a *= [1, 2]; return 0;",
+            "return [1, 2];",
         ):
             with self.subTest(source=bad_source):
                 with self.assertRaises(ElaborationError):
-                    compile_program(bad_source)
+                    compile_program(bad_source, validator_bin=self.validator_bin)
 
-    def test_positive_corpus_certify(self) -> None:
-        try:
-            validator_bin = find_validator_binary()
-        except FileNotFoundError as exc:
-            self.skipTest(f"spec-validator binary unavailable (awaiting Gate 2): {exc}")
-
+    def test_roundtrip_src_and_mlir(self) -> None:
         for name, source in POSITIVE_CORPUS:
             with self.subTest(fixture=name):
-                compiled = compile_program(source)
+                canon_src = roundtrip_src(source, validator_bin=self.validator_bin)
+                self.assertEqual(
+                    roundtrip_src(canon_src, validator_bin=self.validator_bin),
+                    canon_src,
+                )
+
+                for rewrites in (False, True):
+                    compiled = compile_program(
+                        source,
+                        rewrites=rewrites,
+                        validator_bin=self.validator_bin,
+                    )
+                    self.assertEqual(
+                        roundtrip_mlir(compiled.mlir_pre, validator_bin=self.validator_bin),
+                        compiled.mlir_pre,
+                    )
+                    canon_post = roundtrip_mlir(compiled.mlir_post, validator_bin=self.validator_bin)
+                    self.assertEqual(canon_post, compiled.mlir_post.rstrip() + "\n")
+                    self.assertEqual(
+                        roundtrip_mlir(canon_post, validator_bin=self.validator_bin),
+                        canon_post,
+                    )
+
+        # Standard NUMBER forms also round-trip through print_src -> parse_src
+        for src in (
+            "return 1.5;",
+            "return .5;",
+            "return 1e-3;",
+            "return 2.5E+2;",
+            "return -3.25;",
+        ):
+            with self.subTest(src=src):
+                canon = roundtrip_src(src, validator_bin=self.validator_bin)
+                self.assertEqual(roundtrip_src(canon, validator_bin=self.validator_bin), canon)
+
+    def test_positive_corpus_certify(self) -> None:
+        for name, source in POSITIVE_CORPUS:
+            with self.subTest(fixture=name):
+                compiled = compile_program(source, validator_bin=self.validator_bin)
                 res = certify(
-                    compiled.elaboration.prog,
+                    source,
                     compiled.mlir_pre,
                     compiled.mlir_post,
-                    validator_bin=validator_bin,
+                    validator_bin=self.validator_bin,
                 )
                 self.assertTrue(res.certified, f"{name} rejected: {res.message}")
                 self.assertEqual(res.message, "CERTIFIED")
+
+    def test_cli_flags_and_exit_codes(self) -> None:
+        # --compile-pre - (stdin)
+        p_stdin = subprocess.run(
+            [str(self.validator_bin), "--compile-pre", "-"],
+            input="return 1e-3;",
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(p_stdin.returncode, 0, p_stdin.stdout)
+        self.assertIn("#vdist.rat<1, 1000>", p_stdin.stdout)
+
+        # --compile-pre parse vs elaborate error exit codes
+        p_parse_err = subprocess.run(
+            [str(self.validator_bin), "--compile-pre", "-"],
+            input="return -a;",
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(p_parse_err.returncode, 2)
+        self.assertTrue(p_parse_err.stdout.startswith("PARSE_ERROR:"))
+
+        p_elab_err = subprocess.run(
+            [str(self.validator_bin), "--compile-pre", "-"],
+            input="return dist(5);",
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(p_elab_err.returncode, 2)
+        self.assertTrue(p_elab_err.stdout.startswith("ELABORATE_ERROR:"))
+
+        # --roundtrip-src / --roundtrip-mlir invalid input exit code 2
+        with tempfile.TemporaryDirectory() as tmpdir:
+            bad_file = Path(tmpdir) / "bad.txt"
+            bad_file.write_text("not valid", encoding="utf-8")
+            for flag in ("--roundtrip-src", "--roundtrip-mlir"):
+                p_bad = subprocess.run(
+                    [str(self.validator_bin), flag, str(bad_file)],
+                    text=True,
+                    capture_output=True,
+                    check=False,
+                )
+                self.assertEqual(p_bad.returncode, 2)
+                self.assertTrue(p_bad.stdout.startswith("PARSE_ERROR:"))
 
 
 if __name__ == "__main__":

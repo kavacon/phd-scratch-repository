@@ -7,10 +7,11 @@ from pathlib import Path
 import sys
 
 from experiment_spec_compiler.pipeline import REWRITE_SPINE_PASSES, compile_program
+from experiment_spec_compiler.validate import certify
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Compile a Syntax.thy program to vdist MLIR.")
+    parser = argparse.ArgumentParser(description="Compile a Syntax.thy program to generic vdist MLIR.")
     source_group = parser.add_mutually_exclusive_group(required=True)
     source_group.add_argument("--source", help="Inline Syntax.thy source string.")
     source_group.add_argument("--file", type=Path, help="Path to a Syntax.thy source file.")
@@ -26,8 +27,9 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Enable Stage 3 strict_op-sound algebraic rewrites (--vdist-rewrites).",
     )
-    parser.add_argument("--pre-only", action="store_true", help="Print only MLIR_pre and exit.")
+    parser.add_argument("--pre-only", action="store_true", help="Print only generic MLIR_pre and exit.")
     parser.add_argument("--stages", action="store_true", help="Print intermediate IR after each pass.")
+    parser.add_argument("--certify", action="store_true", help="Run spec-validator --certify on the result.")
     args = parser.parse_args(argv)
 
     source = args.source if args.source is not None else args.file.read_text(encoding="utf-8")
@@ -45,6 +47,10 @@ def main(argv: list[str] | None = None) -> int:
             print(ir, end="")
     print("=== MLIR_post ===")
     print(res.mlir_post, end="")
+    if args.certify:
+        cert = certify(source, res.mlir_pre, res.mlir_post)
+        print(f"=== Certification: {cert.message} ===")
+        return 0 if cert.certified else 1
     return 0
 
 

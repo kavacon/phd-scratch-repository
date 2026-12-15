@@ -94,6 +94,7 @@ def run_opt(
 ) -> str:
     binary = opt_bin or find_opt_binary()
     flags = [f"--{p}" for p in passes]
+    flags.append("--mlir-print-op-generic")
     proc = subprocess.run(
         [str(binary), *flags],
         input=mlir_text,
@@ -117,8 +118,9 @@ def compile_program(
     rewrites: bool = False,
     record_stages: bool = False,
     opt_bin: Path | None = None,
+    validator_bin: Path | None = None,
 ) -> CompileResult:
-    elab = elaborate(source)
+    elab = elaborate(source, validator_bin=validator_bin)
     selected = resolve_passes(passes=passes, enabled=enabled, skip=skip, rewrites=rewrites)
     if not record_stages:
         mlir_post = run_opt(elab.mlir_pre, selected, opt_bin=opt_bin) if selected else elab.mlir_pre

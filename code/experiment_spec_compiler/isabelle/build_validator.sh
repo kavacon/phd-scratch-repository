@@ -7,6 +7,9 @@ BIGSTEP_DIR="$REPO_ROOT/code/formalisation/isabelle/big_step_rv_semantics"
 OUT_DIR="$REPO_ROOT/code/build/experiment_spec_compiler"
 OUT_BIN="$OUT_DIR/spec-validator"
 
+export ML_OPTIONS="${ML_OPTIONS:---minheap 500 --maxheap 8192 --enablegcsharing}"
+export ISABELLE_TOOL_JAVA_OPTIONS="${ISABELLE_TOOL_JAVA_OPTIONS:--Djava.awt.headless=true -Xms512m -Xmx2048m}"
+
 if [[ -n "${ISABELLE:-}" ]]; then
   ISABELLE_BIN="$ISABELLE"
 elif [[ -x "/home/student.unimelb.edu.au/ckavadias/opt/Isabelle2026/bin/isabelle" ]]; then
@@ -42,7 +45,7 @@ fi
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-"$ISABELLE_BIN" build -d "$BIGSTEP_DIR" -D "$SCRIPT_DIR"
+"$ISABELLE_BIN" build -v -j 1 -o threads=4 -o timeout=240 -d "$BIGSTEP_DIR" -D "$SCRIPT_DIR"
 "$ISABELLE_BIN" export \
   -d "$BIGSTEP_DIR" \
   -d "$SCRIPT_DIR" \
