@@ -22,9 +22,9 @@ def _adversarial_cases(validator_bin) -> list[tuple[str, str, str, str]]:
         '}) : () -> ()\n'
     )
 
-    # 2a. Dropped explicit re-preparation: remove vdist.instance on b = dist(a + 0)
+    # 2a. Dropped explicit re-preparation: remove vdist.instance on b = <a + 0>
     #     (making independent b share a's instance).
-    src2a = "a = 0..4; b = dist(a + 0); return b - a;"
+    src2a = "a = 0..4; b = <a + 0>; return b - a;"
     c2a = compile_program(src2a, validator_bin=validator_bin)
     bad2a = (
         '"builtin.module"() ({\n'

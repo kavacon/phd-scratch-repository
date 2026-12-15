@@ -26,13 +26,13 @@ POSITIVE_CORPUS: list[tuple[str, str]] = [
     ("2_independent_dists", "a = 0..4; b = 0..4; return a - b;"),
     ("3_sharing_bare_assign", "a = 0..4; b = a; return a - b;"),
     ("4a_correlated_computed_assign", "a = 0..4; b = a + 1; return b - a;"),
-    ("4b_explicit_indep_computed", "a = 0..4; b = dist(a + 1); return b - a;"),
-    ("4c_explicit_indep_bare", "a = 0..4; b = dist(a); return b - a;"),
-    ("4d_explicit_indep_nested", "a = 0..4; b = dist(dist(a)); return b - a;"),
+    ("4b_explicit_indep_computed", "a = 0..4; b = <a + 1>; return b - a;"),
+    ("4c_explicit_indep_bare", "a = 0..4; b = <a>; return b - a;"),
+    ("4d_explicit_indep_nested", "a = 0..4; b = <<a>>; return b - a;"),
     ("4e_ref_transparent_temp", "a = 0..4; t = a + 1; return t + a;"),
     ("4f_ref_transparent_inline", "a = 0..4; return (a + 1) + a;"),
     ("5a_correlated_add_zero", "a = 0..4; b = a + 0; return b - a;"),
-    ("5b_explicit_indep_add_zero", "a = 0..4; b = dist(a + 0); return b - a;"),
+    ("5b_explicit_indep_add_zero", "a = 0..4; b = <a + 0>; return b - a;"),
     ("6a_update_add", "a = 0..4; b = a; a += 1; return a - b;"),
     ("6b_update_sub_mul_div", "a = 0..4; b = a; a -= 1; a *= 2; a /= 3; return a - b;"),
     (
@@ -42,7 +42,7 @@ POSITIVE_CORPUS: list[tuple[str, str]] = [
     ),
     (
         "7b_vectors_componentwise_indep",
-        "a = 0..4; v = [dist(a + 1), a]; w = v + [1, 2]; return w * [1, 1];",
+        "a = 0..4; v = [<a + 1>, a]; w = v + [1, 2]; return w * [1, 1];",
     ),
     ("7c_vectors_dot_direct", "a = 0..4; b = 0..8; return [a, 1] * [b, 2];"),
     ("7d_singleton_vector", "a = 0..4; v = [a]; return v * [2];"),
@@ -97,7 +97,7 @@ class SpineCorpusTest(unittest.TestCase):
         self.assertEqual(c_temp.mlir_post, c_inline.mlir_post)
         self.assertEqual(c_temp.mlir_post.count('law = "0..4"'), 1)
 
-        # Explicit independence via dist(...): emits vdist.instance in MLIR_pre
+        # Explicit independence via <...>: emits vdist.instance in MLIR_pre
         # and resolves to 2 independent vdist.dist "0..4" ops in MLIR_post
         for indep_name in (
             "4b_explicit_indep_computed",
@@ -134,7 +134,7 @@ class SpineCorpusTest(unittest.TestCase):
             ("a = 0..4; return a;", 'law = "0..4"'),
             ("a = 0 .. 4; return a;", 'law = "0..4"'),
             ("a = -2..3; return a;", 'law = "-2..3"'),
-            ("// comment\nb = dist(0..4); // trailing\nreturn b;", 'law = "0..4"'),
+            ("// comment\nb = <0..4>; // trailing\nreturn b;", 'law = "0..4"'),
         ):
             with self.subTest(src=src):
                 pre = elaborate(src, validator_bin=self.validator_bin).mlir_pre
@@ -166,6 +166,8 @@ class SpineCorpusTest(unittest.TestCase):
             "return 0..4 + 1;",
             "return 0..4 - 0..4;",
             "return 2 * (0..4);",
+            "a = 0..4; b = <<a + 1>>; return b - a;",
+            "dist = 0..4; return <dist> - dist;",
         ):
             with self.subTest(src=src):
                 compiled = compile_program(src, validator_bin=self.validator_bin)
@@ -181,7 +183,7 @@ class SpineCorpusTest(unittest.TestCase):
             "a = 3..3; return a;",
             "a = 4..0; return a;",
             "a = 0..1.5; return a;",
-            "a = dist(); return a;",
+            "a = <>; return a;",
             "a = []; return 0;",
             "x = 0..4; if x < 2 { x += 1; } return x;",
             "x = 0; for i in 0..4 { x += i; } return x;",
@@ -194,10 +196,10 @@ class SpineCorpusTest(unittest.TestCase):
                     elaborate(bad_syntax, validator_bin=self.validator_bin)
 
         for bad_source in (
-            "b = dist(u); return b;",
-            "a = 5; b = dist(a); return b;",
-            "return dist(5);",
-            "a = [0..4, 1]; b = dist(a); return b;",
+            "b = <u>; return b;",
+            "a = 5; b = <a>; return b;",
+            "return <5>;",
+            "a = [0..4, 1]; b = <a>; return b;",
             "a = [1, 2]; return a / [1, 2];",
             "a = [1, 2]; a *= [1, 2]; return 0;",
             "return [1, 2];",
@@ -232,17 +234,20 @@ class SpineCorpusTest(unittest.TestCase):
                         canon_post,
                     )
 
-        # Standard NUMBER forms also round-trip through print_src -> parse_src
+        # Standard NUMBER forms and explicit <...> also round-trip through print_src -> parse_src
         for src in (
             "return 1.5;",
             "return .5;",
             "return 1e-3;",
             "return 2.5E+2;",
             "return -3.25;",
+            "a = 0..4; b = <a + 1>; return b;",
         ):
             with self.subTest(src=src):
                 canon = roundtrip_src(src, validator_bin=self.validator_bin)
                 self.assertEqual(roundtrip_src(canon, validator_bin=self.validator_bin), canon)
+                if "<" in src:
+                    self.assertIn("<a + 1>", canon)
 
     def test_positive_corpus_certify(self) -> None:
         for name, source in POSITIVE_CORPUS:
@@ -282,7 +287,7 @@ class SpineCorpusTest(unittest.TestCase):
 
         p_elab_err = subprocess.run(
             [str(self.validator_bin), "--compile-pre", "-"],
-            input="return dist(5);",
+            input="return <5>;",
             text=True,
             capture_output=True,
             check=False,

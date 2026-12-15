@@ -80,12 +80,9 @@ lemma parse_fuel_code[code]:
                    | _ \<Rightarrow> None)
               | TRange a b # ts' \<Rightarrow>
                   (if a < b then Some (PExpr (AEDist (SourceSyntax.print_int a @ ''..'' @ SourceSyntax.print_int b)) ts') else None)
-              | TKwDist # ts' \<Rightarrow>
-                  (case ts' of
-                     TLParen # ts'' \<Rightarrow>
-                       (case parse_fuel k MSum ts'' of
-                          Some (PExpr e (TRParen # ts''')) \<Rightarrow> Some (PExpr (ADistIndep e) ts''')
-                        | _ \<Rightarrow> None)
+              | TLAngle # ts' \<Rightarrow>
+                  (case parse_fuel k MSum ts' of
+                     Some (PExpr e (TRAngle # ts'')) \<Rightarrow> Some (PExpr (ADistIndep e) ts'')
                    | _ \<Rightarrow> None)
               | TLBrack # ts' \<Rightarrow>
                   (case parse_fuel k MSum ts' of

@@ -13,7 +13,7 @@ text \<open>
   \<^item> \<open>expr        ::= sum\<close>
   \<^item> \<open>sum         ::= product (("+" | "-") product)*\<close>
   \<^item> \<open>product     ::= atom (("*" | "/") atom)*\<close>
-  \<^item> \<open>atom        ::= number | range | "dist" "(" expr ")" | "[" expr ("," expr)* "]" | ident | "(" expr ")"\<close>
+  \<^item> \<open>atom        ::= number | range | "<" expr ">" | "[" expr ("," expr)* "]" | ident | "(" expr ")"\<close>
   \<^item> \<open>number      ::= NUMBER | "-" NUMBER\<close>
 
   Syntactic well-formedness (\<open>wf_ast_syntax\<close>) restricts \<open>AEReal r\<close> to finite base-10
@@ -45,7 +45,8 @@ definition is_ident_cont :: "char \<Rightarrow> bool" where
 datatype v3_tok =
   TIdent string
 | TKwReturn
-| TKwDist
+| TLAngle
+| TRAngle
 | TRange int int
 | TNumber string
 | TEq
@@ -268,7 +269,6 @@ definition lex_ident :: "string \<Rightarrow> (v3_tok \<times> string) option" w
                rem = dropWhile is_ident_cont cs;
                name = c # rest_id
            in if name = ''return'' then Some (TKwReturn, rem)
-              else if name = ''dist'' then Some (TKwDist, rem)
               else Some (TIdent name, rem)
          else None)"
 
@@ -292,6 +292,8 @@ definition lex_punct :: "string \<Rightarrow> (v3_tok \<times> string) option" w
               else if c1 = CHR '')'' then Some (TRParen, cs)
               else if c1 = CHR ''['' then Some (TLBrack, cs)
               else if c1 = CHR '']'' then Some (TRBrack, cs)
+              else if c1 = CHR ''<'' then Some (TLAngle, cs)
+              else if c1 = CHR ''>'' then Some (TRAngle, cs)
               else if c1 = CHR '','' then Some (TComma, cs)
               else if c1 = CHR '';'' then Some (TSemi, cs)
               else None
@@ -305,6 +307,8 @@ definition lex_punct :: "string \<Rightarrow> (v3_tok \<times> string) option" w
               else if c1 = CHR '')'' then Some (TRParen, [])
               else if c1 = CHR ''['' then Some (TLBrack, [])
               else if c1 = CHR '']'' then Some (TRBrack, [])
+              else if c1 = CHR ''<'' then Some (TLAngle, [])
+              else if c1 = CHR ''>'' then Some (TRAngle, [])
               else if c1 = CHR '','' then Some (TComma, [])
               else if c1 = CHR '';'' then Some (TSemi, [])
               else None))"
@@ -384,12 +388,9 @@ primrec parse_fuel :: "nat \<Rightarrow> p_mode \<Rightarrow> v3_tok list \<Righ
                | _ \<Rightarrow> None)
           | TRange a b # ts' \<Rightarrow>
               (if a < b then Some (PExpr (AEDist (print_int a @ ''..'' @ print_int b)) ts') else None)
-          | TKwDist # ts' \<Rightarrow>
-              (case ts' of
-                 TLParen # ts'' \<Rightarrow>
-                   (case parse_fuel n MSum ts'' of
-                      Some (PExpr e (TRParen # ts''')) \<Rightarrow> Some (PExpr (ADistIndep e) ts''')
-                    | _ \<Rightarrow> None)
+          | TLAngle # ts' \<Rightarrow>
+              (case parse_fuel n MSum ts' of
+                 Some (PExpr e (TRAngle # ts'')) \<Rightarrow> Some (PExpr (ADistIndep e) ts'')
                | _ \<Rightarrow> None)
           | TLBrack # ts' \<Rightarrow>
               (case parse_fuel n MSum ts' of
@@ -538,7 +539,7 @@ definition is_valid_ident :: "string \<Rightarrow> bool" where
   "is_valid_ident x \<longleftrightarrow>
     (case x of
        [] \<Rightarrow> False
-     | c # cs \<Rightarrow> is_ident_start c \<and> list_all is_ident_cont cs \<and> x \<noteq> ''return'' \<and> x \<noteq> ''dist'')"
+     | c # cs \<Rightarrow> is_ident_start c \<and> list_all is_ident_cont cs \<and> x \<noteq> ''return'')"
 
 definition is_valid_range_str :: "string \<Rightarrow> bool" where
   "is_valid_range_str k \<longleftrightarrow>
@@ -577,7 +578,7 @@ fun print_expr_prec :: "nat \<Rightarrow> ast_expr \<Rightarrow> string" where
   "print_expr_prec _ (AEReal r) = print_rat r"
 | "print_expr_prec _ (AEVar x) = x"
 | "print_expr_prec _ (AEDist k) = k"
-| "print_expr_prec _ (ADistIndep e) = ''dist('' @ print_expr_prec 0 e @ '')''"
+| "print_expr_prec _ (ADistIndep e) = ''<'' @ print_expr_prec 0 e @ ''>''"
 | "print_expr_prec p (AEOp bop e1 e2) =
     (let (op_prec, r_prec) = (case bop of Add \<Rightarrow> (0, 1) | Sub \<Rightarrow> (0, 1) | Mul \<Rightarrow> (1, 2) | Div \<Rightarrow> (1, 2));
          body = print_expr_prec op_prec e1 @ print_binop bop @ print_expr_prec r_prec e2

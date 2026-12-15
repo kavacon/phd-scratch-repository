@@ -110,10 +110,10 @@ lemma parse_atom_TRange[simp]:
      (if a < b then Some (AEDist (print_int a @ ''..'' @ print_int b), ts') else None)"
   by (simp add: parse_atom_fuel_def)
 
-lemma parse_atom_TKwDist[simp]:
-  "parse_atom_fuel (Suc n) (TKwDist # TLParen # ts'') =
+lemma parse_atom_TLAngle[simp]:
+  "parse_atom_fuel (Suc n) (TLAngle # ts'') =
      (case parse_sum_fuel n ts'' of
-        Some (e, TRParen # ts''') \<Rightarrow> Some (ADistIndep e, ts''')
+        Some (e, TRAngle # ts''') \<Rightarrow> Some (ADistIndep e, ts''')
       | _ \<Rightarrow> None)"
 proof (cases "parse_fuel n MSum ts''")
   case None
@@ -694,14 +694,14 @@ section \<open>Lexer Inversion on Printed Terms\<close>
 
 definition ok_after :: "string \<Rightarrow> bool" where
   "ok_after s \<longleftrightarrow>
-     (s = [] \<or> hd s \<in> set '';,)] '' \<or> hd s = ch_nl) \<and>
+     (s = [] \<or> hd s \<in> set '';,)]> '' \<or> hd s = ch_nl) \<and>
      \<not> (\<exists>r. dropWhile is_ascii_ws s = CHR ''.'' # CHR ''.'' # r)"
 
 lemma ok_after_nil[simp]: "ok_after []"
   by (simp add: ok_after_def)
 
 lemma ok_after_char:
-  assumes "c \<in> set '';,)]''"
+  assumes "c \<in> set '';,)]>''"
   shows "ok_after (c # s)"
 proof -
   have "\<not> is_ascii_ws c"
@@ -1085,7 +1085,7 @@ proof (cases rest)
   then show ?thesis by simp
 next
   case (Cons c cs)
-  with assms have c_in: "c = CHR '';'' \<or> c = CHR '','' \<or> c = CHR '')'' \<or> c = CHR '']'' \<or> c = CHR '' '' \<or> c = ch_nl"
+  with assms have c_in: "c = CHR '';'' \<or> c = CHR '','' \<or> c = CHR '')'' \<or> c = CHR '']'' \<or> c = CHR ''>'' \<or> c = CHR '' '' \<or> c = ch_nl"
     by (auto simp: ok_after_def)
   then have "\<not> is_digit c \<and> c \<noteq> CHR ''.'' \<and> c \<noteq> CHR ''e'' \<and> c \<noteq> CHR ''E'' \<and> \<not> is_ident_cont c"
     unfolding is_digit_def is_ident_cont_def is_ident_start_def is_alpha_def
@@ -1288,7 +1288,7 @@ lemma lex_one_ident:
   shows "lex_one (x @ rest) = Some (TIdent x, rest)"
 proof -
   from assms(1) obtain c cs where
-    ccs: "x = c # cs" "is_ident_start c" "list_all is_ident_cont cs" "x \<noteq> ''return''" "x \<noteq> ''dist''"
+    ccs: "x = c # cs" "is_ident_start c" "list_all is_ident_cont cs" "x \<noteq> ''return''"
     by (cases x) (auto simp: is_valid_ident_def)
   have c_props: "\<not> is_digit c" "c \<noteq> CHR ''-''" "c \<noteq> CHR ''.''"
     using ccs(2) by (auto simp: is_ident_start_def is_alpha_def is_digit_def)
@@ -1364,12 +1364,14 @@ proof -
 qed
 
 lemma lex_one_char_punct:
-  assumes "c \<in> set ''()[],;''"
+  assumes "c \<in> set ''()[],;<>''"
   shows "lex_one (c # rest) =
            Some ((if c = CHR ''('' then TLParen
                   else if c = CHR '')'' then TRParen
                   else if c = CHR ''['' then TLBrack
                   else if c = CHR '']'' then TRBrack
+                  else if c = CHR ''<'' then TLAngle
+                  else if c = CHR ''>'' then TRAngle
                   else if c = CHR '','' then TComma
                   else TSemi), rest)"
     and "skip_ws_comments (c # rest) = c # rest"
@@ -1392,6 +1394,8 @@ proof -
                   else if c = CHR '')'' then TRParen
                   else if c = CHR ''['' then TLBrack
                   else if c = CHR '']'' then TRBrack
+                  else if c = CHR ''<'' then TLAngle
+                  else if c = CHR ''>'' then TRAngle
                   else if c = CHR '','' then TComma
                   else TSemi), rest)"
     using assms lr ln li by (cases rest; auto simp: lex_one_def lex_punct_def)
@@ -1433,29 +1437,6 @@ proof -
     using assms lr ln li by (auto simp: lex_one_def lex_punct_def)
 qed
 
-lemma lex_one_dist_lparen:
-  "lex_one (''dist('' @ rest) = Some (TKwDist, CHR ''('' # rest)"
-  "skip_ws_comments (''dist('' @ rest) = ''dist('' @ rest"
-proof -
-  have "\<not> is_ascii_ws (CHR ''d'')" "CHR ''d'' \<noteq> CHR ''/''"
-    by (auto simp: is_ascii_ws_def ch_tab_def ch_nl_def ch_cr_def)
-  from skip_ws_comments_non_ws_non_slash[OF this]
-  show "skip_ws_comments (''dist('' @ rest) = ''dist('' @ rest" by simp
-  have "takeWhile is_ident_cont (''ist('' @ rest) = ''ist''"
-   and "dropWhile is_ident_cont (''ist('' @ rest) = CHR ''('' # rest"
-    by (simp_all add: is_ident_cont_def is_ident_start_def is_alpha_def is_digit_def)
-  moreover have "is_ident_start (CHR ''d'')"
-    by (simp add: is_ident_start_def is_alpha_def)
-  ultimately have li: "lex_ident (''dist('' @ rest) = Some (TKwDist, CHR ''('' # rest)"
-    by (simp add: lex_ident_def Let_def)
-  have si: "lex_signed_int (''dist('' @ rest) = None"
-    by (simp add: lex_signed_int_def takeWhile_eq_Nil_iff is_digit_def)
-  have ln: "lex_number_str (''dist('' @ rest) = None"
-    by (simp add: lex_number_str_def is_digit_def)
-  show "lex_one (''dist('' @ rest) = Some (TKwDist, CHR ''('' # rest)"
-    using si ln li by (simp add: lex_one_def lex_range_def)
-qed
-
 lemma lex_one_return_space:
   "lex_one (''return '' @ rest) = Some (TKwReturn, CHR '' '' # rest)"
   "skip_ws_comments (''return '' @ rest) = ''return '' @ rest"
@@ -1486,7 +1467,7 @@ fun expr_toks :: "nat \<Rightarrow> ast_expr \<Rightarrow> v3_tok list" where
 | "expr_toks _ (AEVar x) = [TIdent x]"
 | "expr_toks _ (AEDist k) =
     (case lex_range k of RangeOk tok [] \<Rightarrow> [tok] | _ \<Rightarrow> [])"
-| "expr_toks _ (ADistIndep e) = [TKwDist, TLParen] @ expr_toks 0 e @ [TRParen]"
+| "expr_toks _ (ADistIndep e) = [TLAngle] @ expr_toks 0 e @ [TRAngle]"
 | "expr_toks p (AEOp bop e1 e2) =
     (let (op_prec, r_prec) = (case bop of Add \<Rightarrow> (0, 1) | Sub \<Rightarrow> (0, 1) | Mul \<Rightarrow> (1, 2) | Div \<Rightarrow> (1, 2));
          op_tok = (case bop of Add \<Rightarrow> TPlus | Sub \<Rightarrow> TMinus | Mul \<Rightarrow> TMul | Div \<Rightarrow> TDiv);
@@ -1660,18 +1641,15 @@ next
 next
   case (ADistIndep e)
   from ADistIndep.prems(1) have we: "wf_ast_expr e" by simp
-  have ok_rp: "ok_after (CHR '')'' # rest)" by (rule ok_after_char) simp
-  have st1: "lex_v3 (''dist('' @ print_expr_prec 0 e @ '')'' @ rest) =
-             map_option (Cons TKwDist) (lex_v3 (''('' @ print_expr_prec 0 e @ '')'' @ rest))"
-    using lex_v3_step[OF lex_one_dist_lparen(2) _ lex_one_dist_lparen(1)] by simp
-  have ch_lp: "CHR ''('' \<in> set ''()[],;''" by simp
-  have st2: "lex_v3 (''('' @ print_expr_prec 0 e @ '')'' @ rest) =
-             map_option (Cons TLParen) (lex_v3 (print_expr_prec 0 e @ '')'' @ rest))"
-    using lex_v3_step[OF lex_one_char_punct(2)[OF ch_lp] _ lex_one_char_punct(1)[OF ch_lp]] by simp
-  have ch_rp: "CHR '')'' \<in> set ''()[],;''" by simp
-  have st4: "lex_v3 ('')'' @ rest) = map_option (Cons TRParen) (lex_v3 rest)"
-    using lex_v3_step[OF lex_one_char_punct(2)[OF ch_rp] _ lex_one_char_punct(1)[OF ch_rp]] by simp
-  from ADistIndep.IH[OF we ok_rp] st1 st2 st4
+  have ok_ra: "ok_after (CHR ''>'' # rest)" by (rule ok_after_char) simp
+  have ch_la: "CHR ''<'' \<in> set ''()[],;<>''" by simp
+  have st1: "lex_v3 (''<'' @ print_expr_prec 0 e @ ''>'' @ rest) =
+             map_option (Cons TLAngle) (lex_v3 (print_expr_prec 0 e @ ''>'' @ rest))"
+    using lex_v3_step[OF lex_one_char_punct(2)[OF ch_la] _ lex_one_char_punct(1)[OF ch_la]] by simp
+  have ch_ra: "CHR ''>'' \<in> set ''()[],;<>''" by simp
+  have st3: "lex_v3 (''>'' @ rest) = map_option (Cons TRAngle) (lex_v3 rest)"
+    using lex_v3_step[OF lex_one_char_punct(2)[OF ch_ra] _ lex_one_char_punct(1)[OF ch_ra]] by simp
+  from ADistIndep.IH[OF we ok_ra] st1 st3
   show ?case by (auto simp: option.map_comp o_def)
 next
   case (AEOp bop e1 e2)
@@ -1711,8 +1689,8 @@ next
   proof (cases "p > op_prec")
     case True
     have ok_rp: "ok_after (CHR '')'' # rest)" by (rule ok_after_char) simp
-    have ch_lp: "CHR ''('' \<in> set ''()[],;''" by simp
-    have ch_rp: "CHR '')'' \<in> set ''()[],;''" by simp
+    have ch_lp: "CHR ''('' \<in> set ''()[],;<>''" by simp
+    have ch_rp: "CHR '')'' \<in> set ''()[],;<>''" by simp
     have st_lp: "lex_v3 (''('' @ s) = map_option (Cons TLParen) (lex_v3 s)" for s
       using lex_v3_step[OF lex_one_char_punct(2)[OF ch_lp] _ lex_one_char_punct(1)[OF ch_lp]] by simp
     have st_rp: "lex_v3 ('')'' @ rest) = map_option (Cons TRParen) (lex_v3 rest)"
@@ -1745,7 +1723,7 @@ next
       case Nil
       have ok_rb0: "ok_after (CHR '']'' # rest)" by (rule ok_after_char) simp
       then have ok_rb: "ok_after ('']'' @ rest)" by simp
-      have ch_rb: "CHR '']'' \<in> set ''()[],;''" by simp
+      have ch_rb: "CHR '']'' \<in> set ''()[],;<>''" by simp
       have st_rb: "lex_v3 ('']'' @ rest) = map_option (Cons TRBrack) (lex_v3 rest)"
         using lex_v3_step[OF lex_one_char_punct(2)[OF ch_rb] _ lex_one_char_punct(1)[OF ch_rb]] by simp
       from Cons.prems(1) Nil ok_rb st_rb
@@ -1755,7 +1733,7 @@ next
       have ok_cm0: "ok_after (CHR '','' # CHR '' '' # join_sep '', '' (map (print_expr_prec 0) es') @ '']'' @ rest)"
         by (rule ok_after_char) simp
       then have ok_cm: "ok_after ('', '' @ join_sep '', '' (map (print_expr_prec 0) es') @ '']'' @ rest)" by simp
-      have ch_cm: "CHR '','' \<in> set ''()[],;''" by simp
+      have ch_cm: "CHR '','' \<in> set ''()[],;<>''" by simp
       have st_cm: "lex_v3 ('', '' @ s) = map_option (Cons TComma) (lex_v3 s)" for s
       proof -
         have "lex_v3 (CHR '','' # CHR '' '' # s) = map_option (Cons TComma) (lex_v3 (CHR '' '' # s))"
@@ -1768,7 +1746,7 @@ next
       show ?thesis by (auto simp: option.map_comp o_def)
     qed
   qed
-  have ch_lb: "CHR ''['' \<in> set ''()[],;''" by simp
+  have ch_lb: "CHR ''['' \<in> set ''()[],;<>''" by simp
   have st_lb: "lex_v3 (''['' @ s) = map_option (Cons TLBrack) (lex_v3 s)" for s
     using lex_v3_step[OF lex_one_char_punct(2)[OF ch_lb] _ lex_one_char_punct(1)[OF ch_lb]] by simp
   from AEVec.prems(1) have es_ne: "es \<noteq> []" and w_es: "list_all wf_ast_expr es" by simp_all
@@ -2070,7 +2048,7 @@ next
     have fn': "n' \<ge> 4 * length (expr_toks 0 e) + 3" using fn nn by simp
     from sum_ops_len[OF we] fn nn have "n' - sum_ops e - 1 \<ge> 1" by simp
     then obtain m where mm: "n' - sum_ops e - 1 = Suc m" by (cases "n' - sum_ops e - 1") auto
-    from ih3[rule_format, OF fn', of "TRParen # rest"] mm nn
+    from ih3[rule_format, OF fn', of "TRAngle # rest"] mm nn
     show "parse_atom_fuel n (expr_toks 2 (ADistIndep e) @ rest) = Some (ADistIndep e, rest)"
       by simp
   qed
@@ -2514,7 +2492,7 @@ lemma lex_v3_print_stmt:
   shows "lex_v3 (print_stmt s @ rest) =
          map_option (\<lambda>ts. stmt_toks s @ ts) (lex_v3 rest)"
 proof -
-  have ch_sm: "CHR '';'' \<in> set ''()[],;''" by simp
+  have ch_sm: "CHR '';'' \<in> set ''()[],;<>''" by simp
   have ok_sm: "ok_after (CHR '';'' # rest)" by (rule ok_after_char) simp
   have st_sm: "lex_v3 (CHR '';'' # rest) = map_option (Cons TSemi) (lex_v3 rest)"
     using lex_v3_step[OF lex_one_char_punct(2)[OF ch_sm] _ lex_one_char_punct(1)[OF ch_sm]] by simp
@@ -2602,7 +2580,7 @@ lemma lex_v3_print_src:
 proof (cases a)
   case (AProg ss e)
   with assms have wss: "list_all wf_ast_stmt ss" and we: "wf_ast_expr e" by simp_all
-  have ch_sm: "CHR '';'' \<in> set ''()[],;''" by simp
+  have ch_sm: "CHR '';'' \<in> set ''()[],;<>''" by simp
   have ok_sm: "ok_after '';''" by (rule ok_after_char) simp
   have st_sm: "lex_v3 '';'' = Some [TSemi]"
     using lex_v3_step[OF lex_one_char_punct(2)[OF ch_sm] _ lex_one_char_punct(1)[OF ch_sm], of "[]"]

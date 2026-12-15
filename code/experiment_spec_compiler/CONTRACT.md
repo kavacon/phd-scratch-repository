@@ -36,7 +36,7 @@ sum            ::= product (("+" | "-") product)*
 product        ::= atom (("*" | "/") atom)*
 atom           ::= number                                           -> AEReal
                  | range                                            -> AEDist "<start>..<stop>"
-                 | "dist" "(" expr ")"                              -> ADistIndep expr
+                 | "<" expr ">"                                     -> ADistIndep expr
                  | "[" expr ("," expr)* "]"                         -> AEVec (non-empty)
                  | ident                                            -> AEVar
                  | "(" expr ")"
@@ -44,10 +44,10 @@ number         ::= NUMBER | "-" NUMBER
 ```
 
 - **Lexical & distribution rules (`SourceSyntax.thy`):**
-  - `ident`: `[a-zA-Z_][a-zA-Z0-9_]*`, excluding reserved keywords `dist` and `return`.
+  - `ident`: `[a-zA-Z_][a-zA-Z0-9_]*`, excluding reserved keyword `return` (`dist` is an ordinary identifier).
   - `NUMBER`: standard decimal/scientific forms (`0`, `42`, `1.5`, `.5`, `1.`, `1e-3`, `2.5E+2`, `-3.25`, etc.), converted directly in Isabelle via `parse_num_lit` to exact `Rat.Fract` without IEEE-754 float conversion. General unary `-` on non-literals (`-a`, `-(1 + 2)`, `-[1, 2]`) is rejected to match `Syntax.thy` directly (write `0 - a` or `-1 * v` instead).
   - `range`: `SIGNED_INT WS? ".." WS? SIGNED_INT` (higher lexer priority than `NUMBER`/`-` so `0..4` does not lex as `0.` and `-2..3` lexes cleanly), requiring `start < stop`; invalid ranges such as `3..3`, `4..0`, or non-integer bounds `0..1.5` fail parsing. Maps to `AEDist "<start>..<stop>"` (`TScalar TDist`).
-  - `dist(expr)`: unconditionally parses as `ADistIndep expr`, type-checked under `T_Dist_Indep` (`expr` must have type `TScalar TDist`, returning `TScalar TDist`).
+  - `<expr>`: unconditionally parses as `ADistIndep expr`, type-checked under `T_Dist_Indep` (`expr` must have type `TScalar TDist`, returning `TScalar TDist`). Wrapping arithmetic `sum` inside `<...>` keeps future `S2` `<`/`>` comparisons (`a < b`, `<a> > 2`, `a < <b>`) unambiguous LL(1) as long as `<<`/`>>` bitshifts are not introduced.
   - Operator precedence: `*`, `/` (left-assoc) > `+`, `-` (left-assoc).
   - Whitespace (` `, `\t`, `\n`, `\r`) and `//` line comments are ignored.
   - **Reject anything outside `Syntax.thy` / `SourceSyntax.thy`** (no unary `-expr`, `if`, `for`, `while`, `function`, `?=`, `~=`, comparisons, booleans, or empty vectors `[]`).
@@ -56,8 +56,8 @@ number         ::= NUMBER | "-" NUMBER
 ### Elaboration Correlation & Explicit Re-preparation Semantics (`Elaborate.thy`, `BigStep.thy` faithful)
 
 - `x = e;` (`ASAssign` — uniform correlation):
-  - Evaluate `e` and store to `x`'s `memref.alloca` slot **without** emitting `vdist.instance` (`S_Assign`), whether `e` is a bare variable, `0..4`, `dist(e')`, a computed expression, or a vector. If `x` changes type on reassignment, a fresh `memref.alloca` slot is allocated.
-- `dist(e)` (`ADistIndep` — explicit re-preparation):
+  - Evaluate `e` and store to `x`'s `memref.alloca` slot **without** emitting `vdist.instance` (`S_Assign`), whether `e` is a bare variable, `0..4`, `<e'>`, a computed expression, or a vector. If `x` changes type on reassignment, a fresh `memref.alloca` slot is allocated.
+- `<e>` (`ADistIndep` — explicit re-preparation):
   - Evaluate `e` (type `!vdist.dist<!vdist.real>`) and emit `vdist.instance` (`E_Dist_Indep`).
 - `x += e;` / `x -= e;` / `x *= e;` / `x /= e;` (`ASUpdate`):
   - Load `x`, compute `op` (`*=` and `/=` require scalar `rhs`), store back to `x` — **no `vdist.instance`** (`S_Update`).
@@ -156,16 +156,16 @@ Plus `"memref.alloca"() <{operandSegmentSizes = array<i32: 0, 0>}> : () -> memre
 1. Pure real arithmetic & constant folding: `x = 2 + 3; return x * 4;`
 2. Independent distributions: `a = 0..4; b = 0..4; return a - b;`
 3. Sharing via bare-name assignment: `a = 0..4; b = a; return a - b;`
-4. Correlated assignment vs. explicit re-preparation: `a = 0..4; b = a + 1; return b - a;` and `a = 0..4; b = dist(a + 1); return b - a;`
-5. Explicit identity re-preparation vs. correlated `a + 0`: `a = 0..4; b = a + 0; return b - a;` and `a = 0..4; b = dist(a + 0); return b - a;`
+4. Correlated assignment vs. explicit re-preparation: `a = 0..4; b = a + 1; return b - a;` and `a = 0..4; b = <a + 1>; return b - a;`
+5. Explicit identity re-preparation vs. correlated `a + 0`: `a = 0..4; b = a + 0; return b - a;` and `a = 0..4; b = <a + 0>; return b - a;`
 6. Updates retaining correlation: `a = 0..4; b = a; a += 1; return a - b;` (plus coverage for `-=`, `*=`, `/=`)
-7. Vectors: literal `[a, 2]`, elementwise `+`/`-`, scalar `*`/`/`, dot product `[a, 1] * [b, 2]`, explicit componentwise re-preparation `v = [dist(a + 1), a];` and correlated `w = v + [1, 2];`
+7. Vectors: literal `[a, 2]`, elementwise `+`/`-`, scalar `*`/`/`, dot product `[a, 1] * [b, 2]`, explicit componentwise re-preparation `v = [<a + 1>, a];` and correlated `w = v + [1, 2];`
 8. Value-local failure `↯`: `return 1 / 0;`, `a = 0..4; return 1 / a;`, and unused failure dropped by DCE `z = 1 / 0; return 5;`
 9. Dead code & variable shadowing/reassignment: `x = 0..4; x = 5; return x;`
 
 ### Adversarial Negative Corpus (must all return `REJECTED`)
 1. Broken independence (bogus CSE): merge two `vdist.dist` ops into one shared SSA value.
-2. Dropped explicit re-preparation (`b = dist(a + 0)`) & spurious re-preparation (`b = a + 1`).
+2. Dropped explicit re-preparation (`b = <a + 0>`) & spurious re-preparation (`b = a + 1`).
 3. Wrong operand order: swap operands of `vdist.sub` or `vdist.div`.
 4. Corrupted constant: change `#vdist.rat<1, 1>` to `#vdist.rat<2, 1>` in `MLIR_post`.
 5. Wrong return value: return a different live SSA value.

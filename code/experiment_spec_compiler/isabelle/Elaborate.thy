@@ -73,7 +73,7 @@ and elab_emit_vec_elems ::
         Inl err \<Rightarrow> Inl err
       | Inr (val, \<tau>, st1) \<Rightarrow>
           if \<tau> \<noteq> TScalar TDist then
-            Inl (''dist(...) re-preparation requires !vdist.dist<!vdist.real>, got '' @
+            Inl (''<...> re-preparation requires !vdist.dist<!vdist.real>, got '' @
                  MLIRSyntax.print_ty \<tau>)
           else
             let (ssa, st2) = elab_fresh st1 in

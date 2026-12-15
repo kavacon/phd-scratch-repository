@@ -18,7 +18,7 @@ _REWRITE_PROGRAMS: list[tuple[str, str]] = [
     ("div_plus_zero", "a = 0..4; return (1 / a) + 0;"),
     ("div_zero_plus_zero", "return (1 / 0) + 0;"),
     ("correlated_add_zero", "a = 0..4; b = a + 0; return b - a;"),
-    ("explicit_indep_identity", "a = 0..4; b = dist(a + 0); return b - a;"),
+    ("explicit_indep_identity", "a = 0..4; b = <a + 0>; return b - a;"),
 ]
 
 
@@ -136,7 +136,7 @@ class Stage3RewriteTest(unittest.TestCase):
 
     def test_explicit_indep_identity_preserves_independence_with_rewrites(self) -> None:
         c_indep, res_indep = self._compile_and_certify(
-            "a = 0..4; b = dist(a + 0); return b - a;",
+            "a = 0..4; b = <a + 0>; return b - a;",
             rewrites=True,
             record_stages=True,
         )
