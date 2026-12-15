@@ -2,7 +2,30 @@ theory SourceSyntaxProofs
   imports SourceSyntax
 begin
 
-section \<open>Parser Simplification Rules\<close>
+section \<open>Character and Parser Simplification Rules\<close>
+
+lemma ch_ws_defs[simp]:
+  "ch_tab = Char True False False True False False False False"
+  "ch_nl  = Char False True False True False False False False"
+  "ch_cr  = Char True False True True False False False False"
+proof -
+  have "of_char ch_tab = (of_char (Char True False False True False False False False) :: nat)"
+    by (simp add: ch_tab_def)
+  then show "ch_tab = Char True False False True False False False False" by (rule of_char_eqI)
+  have "of_char ch_nl = (of_char (Char False True False True False False False False) :: nat)"
+    by (simp add: ch_nl_def)
+  then show "ch_nl = Char False True False True False False False False" by (rule of_char_eqI)
+  have "of_char ch_cr = (of_char (Char True False True True False False False False) :: nat)"
+    by (simp add: ch_cr_def)
+  then show "ch_cr = Char True False True True False False False False" by (rule of_char_eqI)
+qed
+
+lemma is_digit_neq:
+  assumes "is_digit c"
+  shows "c \<noteq> CHR ''-''" "c \<noteq> CHR ''.''" "c \<noteq> CHR ''=''" "c \<noteq> CHR '' ''"
+    "c \<noteq> ch_tab" "c \<noteq> ch_nl" "c \<noteq> ch_cr" "c \<noteq> CHR ''/''"
+    "c \<noteq> CHR ''e''" "c \<noteq> CHR ''E''" "\<not> is_ascii_ws c"
+  using assms by (auto simp: is_digit_def is_ascii_ws_def)
 
 lemma parse_fuel_simps_wrapped[simp]:
   "parse_sum_fuel 0 ts = None"
@@ -92,8 +115,27 @@ lemma parse_atom_TKwDist[simp]:
      (case parse_sum_fuel n ts'' of
         Some (e, TRParen # ts''') \<Rightarrow> Some (ADistIndep e, ts''')
       | _ \<Rightarrow> None)"
-  by (cases "parse_fuel n MSum ts''" rule: option.exhaust; simp add: parse_atom_fuel_def parse_sum_fuel_def)
-     (rename_tac pr, cases pr; rename_tac e rest; cases rest; simp, rename_tac t ts3, cases t; simp)
+proof (cases "parse_fuel n MSum ts''")
+  case None
+  then show ?thesis by (simp add: parse_atom_fuel_def parse_sum_fuel_def)
+next
+  case (Some pr)
+  show ?thesis
+  proof (cases pr)
+    case (PExpr e rest)
+    show ?thesis
+    proof (cases rest)
+      case Nil
+      then show ?thesis using Some PExpr by (simp add: parse_atom_fuel_def parse_sum_fuel_def)
+    next
+      case (Cons t ts3)
+      then show ?thesis using Some PExpr by (cases t; simp add: parse_atom_fuel_def parse_sum_fuel_def)
+    qed
+  next
+    case (PExprs es rest)
+    then show ?thesis using Some by (simp add: parse_atom_fuel_def parse_sum_fuel_def)
+  qed
+qed
 
 lemma parse_atom_TLBrack[simp]:
   "parse_atom_fuel (Suc n) (TLBrack # ts') =
@@ -115,8 +157,27 @@ lemma parse_atom_TLParen[simp]:
      (case parse_sum_fuel n ts' of
         Some (e, TRParen # ts'') \<Rightarrow> Some (e, ts'')
       | _ \<Rightarrow> None)"
-  by (cases "parse_fuel n MSum ts'" rule: option.exhaust; simp add: parse_atom_fuel_def parse_sum_fuel_def)
-     (rename_tac pr, cases pr; rename_tac e rest; cases rest; simp, rename_tac t ts2, cases t; simp)
+proof (cases "parse_fuel n MSum ts'")
+  case None
+  then show ?thesis by (simp add: parse_atom_fuel_def parse_sum_fuel_def)
+next
+  case (Some pr)
+  show ?thesis
+  proof (cases pr)
+    case (PExpr e rest)
+    show ?thesis
+    proof (cases rest)
+      case Nil
+      then show ?thesis using Some PExpr by (simp add: parse_atom_fuel_def parse_sum_fuel_def)
+    next
+      case (Cons t ts2)
+      then show ?thesis using Some PExpr by (cases t; simp add: parse_atom_fuel_def parse_sum_fuel_def)
+    qed
+  next
+    case (PExprs es rest)
+    then show ?thesis using Some by (simp add: parse_atom_fuel_def parse_sum_fuel_def)
+  qed
+qed
 
 lemma parse_vec_tail_TComma[simp]:
   "parse_vec_tail_fuel (Suc n) (TComma # ts') =
@@ -183,60 +244,37 @@ lemma nat_of_digits_replicate_zero[simp]:
   by (induction k) (simp_all add: nat_of_digits_def nat_of_digit_def)
 
 lemma nat_to_digits_rev_props:
-  assumes "n < fuel"
-  shows "nat_to_digits_rev fuel n \<noteq> []"
-    and "list_all is_digit (nat_to_digits_rev fuel n)"
-    and "nat_of_digits (rev (nat_to_digits_rev fuel n)) = n"
-  using assms
+  "n < fuel \<Longrightarrow>
+   nat_to_digits_rev fuel n \<noteq> [] \<and>
+   list_all is_digit (nat_to_digits_rev fuel n) \<and>
+   nat_of_digits (rev (nat_to_digits_rev fuel n)) = n"
 proof (induction fuel arbitrary: n)
   case 0
-  have False using "0.prems" by simp
-  then show "nat_to_digits_rev 0 n \<noteq> []"
-    and "list_all is_digit (nat_to_digits_rev 0 n)"
-    and "nat_of_digits (rev (nat_to_digits_rev 0 n)) = n" by simp_all
+  then show ?case by simp
 next
   case (Suc fuel)
-  show "nat_to_digits_rev (Suc fuel) n \<noteq> []"
+  show ?case
   proof (cases "n < 10")
     case True
-    then show ?thesis by simp
-  next
-    case False
-    with Suc.prems have "n div 10 < fuel" by arith
-    from Suc.IH(1)[OF this] False show ?thesis by simp
-  qed
-  show "list_all is_digit (nat_to_digits_rev (Suc fuel) n)"
-  proof (cases "n < 10")
-    case True
-    from digit_to_char_props(1)[OF True] True show ?thesis by simp
+    from digit_to_char_props[OF True] True show ?thesis by simp
   next
     case False
     with Suc.prems have lt: "n div 10 < fuel" by arith
     have m10: "n mod 10 < 10" by simp
-    from Suc.IH(2)[OF lt] digit_to_char_props(1)[OF m10] False show ?thesis by simp
-  qed
-  show "nat_of_digits (rev (nat_to_digits_rev (Suc fuel) n)) = n"
-  proof (cases "n < 10")
-    case True
-    from digit_to_char_props(2)[OF True] True show ?thesis by simp
-  next
-    case False
-    with Suc.prems have lt: "n div 10 < fuel" by arith
-    have m10: "n mod 10 < 10" by simp
-    from Suc.IH(3)[OF lt] digit_to_char_props(2)[OF m10] False show ?thesis
+    from Suc.IH[OF lt] digit_to_char_props[OF m10] False show ?thesis
       by (simp add: nat_of_digits_append)
   qed
 qed
 
 lemma nat_to_str_nonempty[simp]: "nat_to_str n \<noteq> []"
-  using nat_to_digits_rev_props(1)[of n "Suc n"] by (simp add: nat_to_str_def)
+  using nat_to_digits_rev_props[of n "Suc n"] by (simp add: nat_to_str_def)
 
 lemma nat_to_str_digits[simp]: "list_all is_digit (nat_to_str n)"
-  using nat_to_digits_rev_props(2)[of n "Suc n"]
+  using nat_to_digits_rev_props[of n "Suc n"]
   by (simp add: nat_to_str_def list_all_iff)
 
 lemma nat_of_digits_nat_to_str[simp]: "nat_of_digits (nat_to_str n) = n"
-  using nat_to_digits_rev_props(3)[of n "Suc n"] by (simp add: nat_to_str_def)
+  using nat_to_digits_rev_props[of n "Suc n"] by (simp add: nat_to_str_def)
 
 lemma takeWhile_dropWhile_eq:
   assumes "list_all P xs" "ys = [] \<or> \<not> P (hd ys)"
@@ -286,9 +324,9 @@ theorem parse_num_lit_correct_with_dot:
                     else of_nat M / (10 :: rat) ^ nat (- k))"
 proof -
   have dot_nd: "\<not> is_digit (CHR ''.'')" by (simp add: is_digit_def)
-  from takeWhile_dropWhile_eq[OF assms(1), of "[CHR ''.''] @ F @ E_str"] dot_nd
-  have tw1: "takeWhile is_digit (I @ [CHR ''.''] @ F @ E_str) = I"
-   and dw1: "dropWhile is_digit (I @ [CHR ''.''] @ F @ E_str) = CHR ''.'' # F @ E_str" by auto
+  have tw1: "takeWhile is_digit (I @ CHR ''.'' # F @ E_str) = I"
+   and dw1: "dropWhile is_digit (I @ CHR ''.'' # F @ E_str) = CHR ''.'' # F @ E_str"
+    using takeWhile_dropWhile_eq[OF assms(1), of "CHR ''.'' # F @ E_str"] dot_nd by simp_all
   from parse_exp_part_head[OF assms(4)]
   have e_nd: "E_str = [] \<or> \<not> is_digit (hd E_str)" by (auto simp: is_digit_def)
   from takeWhile_dropWhile_eq[OF assms(2) e_nd]
@@ -296,7 +334,7 @@ proof -
    and dw2: "dropWhile is_digit (F @ E_str) = E_str" by auto
   show ?thesis
     using assms(3,4)
-    by (simp add: parse_num_lit_def Fract_of_int_quotient tw1 dw1 tw2 dw2)
+    by (simp add: parse_num_lit_def Let_def Fract_of_int_quotient of_int_power of_int_numeral tw1 dw1 tw2 dw2)
 qed
 
 lemma powi_rat_real:
@@ -310,7 +348,7 @@ proof (cases "k \<ge> 0")
 next
   case False
   then show ?thesis
-    by (simp add: of_rat_divide of_rat_power power_int_def)
+    by (simp add: of_rat_divide of_rat_power power_int_def power_divide)
 qed
 
 theorem parse_num_lit_sound_real:
@@ -328,11 +366,18 @@ proof -
   proof (cases ?r1)
     case Nil
     with assms have ne: "?I \<noteq> []" and r_eq: "r = Rat.Fract (int (nat_of_digits ?I)) 1"
-      by (auto simp: parse_num_lit_def split: if_split_asm)
-    have "r = of_nat (nat_of_digits (?I @ [])) * (10 :: rat) ^ nat (0 - int (length ([] :: string)))"
+      by (auto simp: parse_num_lit_def Let_def split: if_split_asm)
+    have r_rat: "r = (let M = nat_of_digits (?I @ []); k = 0 - int (length ([] :: string))
+                      in if k \<ge> 0 then of_nat M * (10 :: rat) ^ nat k
+                         else of_nat M / (10 :: rat) ^ nat (- k))"
       using r_eq by (simp add: Fract_of_int_quotient)
-    with d_I ne powi_rat_real[of "0 - int (length ([] :: string))" "nat_of_digits (?I @ [])"]
-    show ?thesis by (intro exI[where x="?I"] exI[where x="[]"] exI[where x="0"]) auto
+    have d_nil: "list_all is_digit []" by simp
+    from powi_rat_real[of "0 - int (length ([] :: string))" "nat_of_digits (?I @ [])"] r_rat d_I d_nil ne
+    show ?thesis
+      apply (rule_tac x="?I" in exI)
+      apply (rule_tac x="[]" in exI)
+      apply (rule_tac x="0" in exI)
+      by auto
   next
     case (Cons c r1')
     show ?thesis
@@ -346,27 +391,35 @@ proof -
         and r_eq: "r = (let M = nat_of_digits (?I @ ?F); k = E - int (length ?F)
                         in if k \<ge> 0 then Rat.Fract (int M * 10 ^ nat k) 1
                            else Rat.Fract (int M) (10 ^ nat (- k)))"
-        by (auto simp: parse_num_lit_def split: if_split_asm option.split_asm)
+        by (auto simp: parse_num_lit_def Let_def split: if_split_asm option.split_asm)
       have r_rat: "r = (let M = nat_of_digits (?I @ ?F); k = E - int (length ?F)
                         in if k \<ge> 0 then of_nat M * (10 :: rat) ^ nat k
                            else of_nat M / (10 :: rat) ^ nat (- k))"
-        using r_eq by (simp add: Fract_of_int_quotient)
-      with d_I d_F ne powi_rat_real[of "E - int (length ?F)" "nat_of_digits (?I @ ?F)"]
-      show ?thesis by (intro exI[where x="?I"] exI[where x="?F"] exI[where x="E"]) auto
+        using r_eq by (simp add: Let_def Fract_of_int_quotient of_int_power of_int_numeral)
+      from powi_rat_real[of "E - int (length ?F)" "nat_of_digits (?I @ ?F)"] r_rat d_I d_F ne
+      show ?thesis
+        apply (rule_tac x="?I" in exI)
+        apply (rule_tac x="?F" in exI)
+        apply (rule_tac x="E" in exI)
+        by (auto simp: Let_def)
     next
       case False
       with assms Cons obtain E where
         ne: "?I \<noteq> []" and pe: "parse_exp_part ?r1 = Some E"
         and r_eq: "r = (if E \<ge> 0 then Rat.Fract (int (nat_of_digits ?I) * 10 ^ nat E) 1
                         else Rat.Fract (int (nat_of_digits ?I)) (10 ^ nat (- E)))"
-        by (auto simp: parse_num_lit_def split: if_split_asm option.split_asm)
+        by (auto simp: parse_num_lit_def Let_def split: if_split_asm option.split_asm)
       have r_rat: "r = (let M = nat_of_digits (?I @ []); k = E - int (length ([] :: string))
                         in if k \<ge> 0 then of_nat M * (10 :: rat) ^ nat k
                            else of_nat M / (10 :: rat) ^ nat (- k))"
-        using r_eq by (simp add: Fract_of_int_quotient)
+        using r_eq by (simp add: Let_def Fract_of_int_quotient of_int_power of_int_numeral)
       have d_nil: "list_all is_digit []" by simp
-      with d_I ne powi_rat_real[of "E - int (length ([] :: string))" "nat_of_digits (?I @ [])"] r_rat
-      show ?thesis by (intro exI[where x="?I"] exI[where x="[]"] exI[where x="E"]) auto
+      from powi_rat_real[of "E - int (length ([] :: string))" "nat_of_digits (?I @ [])"] r_rat d_I d_nil ne
+      show ?thesis
+        apply (rule_tac x="?I" in exI)
+        apply (rule_tac x="[]" in exI)
+        apply (rule_tac x="E" in exI)
+        by (auto simp: Let_def)
     qed
   qed
 qed
@@ -426,22 +479,25 @@ proof -
    and k_eq: "k = max a b" and m_eq: "m = nat \<bar>n\<bar> * 2 ^ (k - a) * 5 ^ (k - b)"
     by (auto simp: rat_to_dec_parts_def Let_def split: if_split_asm)
   from s1(2) s2(2) d2_1 have dn_eq: "nat d = 2 ^ a * 5 ^ b" by simp
-  have d_int: "d = int (2 ^ a * 5 ^ b)" using dn_eq d_pos by simp
+  have d_int: "d = int (2 ^ a * 5 ^ b)" using dn_eq d_pos by arith
   have a_le: "a \<le> k" and b_le: "b \<le> k" using k_eq by auto
   have pow_eq: "(2::nat) ^ a * 5 ^ b * (2 ^ (k - a) * 5 ^ (k - b)) = 10 ^ k"
   proof -
-    have "2 ^ a * 2 ^ (k - a) = (2::nat) ^ k"
+    have h2: "(2::nat) ^ a * 2 ^ (k - a) = 2 ^ k"
       using a_le by (simp flip: power_add)
-    moreover have "5 ^ b * 5 ^ (k - b) = (5::nat) ^ k"
+    have h5: "(5::nat) ^ b * 5 ^ (k - b) = 5 ^ k"
       using b_le by (simp flip: power_add)
-    ultimately show ?thesis
-      by (simp add: ac_simps power_mult_distrib)
+    have "(2::nat) ^ a * 5 ^ b * (2 ^ (k - a) * 5 ^ (k - b)) = (2 ^ a * 2 ^ (k - a)) * (5 ^ b * 5 ^ (k - b))"
+      by (simp add: ac_simps)
+    also have "... = 2 ^ k * 5 ^ k" using h2 h5 by simp
+    also have "... = (2 * 5 :: nat) ^ k" by (simp flip: power_mult_distrib)
+    finally show ?thesis by simp
   qed
   have pow_rat: "(of_int d :: rat) * (of_nat (2 ^ (k - a) * 5 ^ (k - b))) = (10 :: rat) ^ k"
   proof -
-    have "int (2 ^ a * 5 ^ b) * int (2 ^ (k - a) * 5 ^ (k - b)) = int (10 ^ k)"
-      using pow_eq by (simp flip: of_nat_mult)
-    then show ?thesis using d_int by (simp flip: of_int_mult)
+    from pow_eq[THEN arg_cong[where f="of_nat :: nat \<Rightarrow> rat"]]
+    have "(of_nat (2 ^ a * 5 ^ b * (2 ^ (k - a) * 5 ^ (k - b))) :: rat) = of_nat (10 ^ k)" .
+    then show ?thesis using d_int by (simp add: of_nat_mult of_nat_power)
   qed
   have cof_pos: "(of_nat (2 ^ (k - a) * 5 ^ (k - b)) :: rat) > 0" by simp
   have d_nz: "(of_int d :: rat) \<noteq> 0" using d_pos by simp
@@ -453,7 +509,17 @@ proof -
     using cof_pos by simp
   finally have abs_eq: "of_nat m / (10 :: rat) ^ k = of_int \<bar>n\<bar> / of_int d" by simp
   show "r = (if is_neg then - (of_nat m / (10 :: rat) ^ k) else of_nat m / (10 :: rat) ^ k)"
-    using abs_eq neg_eq r_eq by (auto simp: minus_divide_left)
+  proof (cases is_neg)
+    case True
+    then have "n < 0" using neg_eq by simp
+    then have "\<bar>n\<bar> = - n" by simp
+    with True r_eq abs_eq show ?thesis by simp
+  next
+    case False
+    then have "n \<ge> 0" using neg_eq by simp
+    then have "\<bar>n\<bar> = n" by simp
+    with False r_eq abs_eq show ?thesis by simp
+  qed
 qed
 
 lemma print_pos_decimal_props:
@@ -475,18 +541,27 @@ proof -
     have len_p: "length ?padded = k + 1" using True by simp
     let ?I = "take 1 ?padded"
     let ?F = "drop 1 ?padded"
+    have pad_eq: "k + 1 - length (nat_to_str m) = Suc (k - length (nat_to_str m))"
+      using True by arith
     have split_eq: "length ?padded - k = 1" using len_p by simp
     have pp: "print_pos_decimal m k = ?I @ [CHR ''.''] @ ?F"
-      using that True split_eq by (simp add: print_pos_decimal_def)
-    have i_ne: "?I \<noteq> []" using len_p that by simp
+    proof -
+      have "print_pos_decimal m k = take (length ?padded - k) ?padded @ [CHR ''.''] @ drop (length ?padded - k) ?padded"
+        using that True by (simp add: print_pos_decimal_def Let_def)
+      also have "... = ?I @ [CHR ''.''] @ ?F"
+        using split_eq by simp
+      finally show ?thesis .
+    qed
+    have i_ne: "?I \<noteq> []" using len_p by (auto simp: take_eq_Nil)
     have len_f: "length ?F = k" using len_p by simp
     have d_z: "is_digit (CHR ''0'')" by (simp add: is_digit_def)
     have d_p: "list_all is_digit ?padded"
-      using d_z by (simp add: list_all_iff)
-    have d_i: "list_all is_digit ?I" using d_p by (simp add: list_all_iff dest: in_set_takeD)
-    have d_f: "list_all is_digit ?F" using d_p by (simp add: list_all_iff dest: in_set_dropD)
+      using d_z nat_to_str_digits[of m] by (auto simp: list_all_iff in_set_replicate)
+    have d_i: "list_all is_digit ?I" using d_p by (auto simp: list_all_iff dest: in_set_takeD)
+    have d_f: "list_all is_digit ?F" using d_p by (auto simp: list_all_iff dest: in_set_dropD)
+    have pad_eq2: "?I @ ?F = ?padded" by (rule append_take_drop_id)
     have nat_if: "nat_of_digits (?I @ ?F) = m"
-      by (simp add: nat_of_digits_append)
+      unfolding pad_eq2 by (simp add: nat_of_digits_append)
     show ?thesis using pp i_ne len_f d_i d_f nat_if by blast
   next
     case False
@@ -495,17 +570,24 @@ proof -
     let ?I = "take ?sp ?ds"
     let ?F = "drop ?sp ?ds"
     have pp: "print_pos_decimal m k = ?I @ [CHR ''.''] @ ?F"
-      using that False by (simp add: print_pos_decimal_def)
+      using that False by (simp add: print_pos_decimal_def Let_def)
     have sp_pos: "?sp > 0" using False by simp
     have i_ne: "?I \<noteq> []" using sp_pos by simp
     have len_f: "length ?F = k" using False by simp
-    have d_i: "list_all is_digit ?I" using nat_to_str_digits by (simp add: list_all_iff dest: in_set_takeD)
-    have d_f: "list_all is_digit ?F" using nat_to_str_digits by (simp add: list_all_iff dest: in_set_dropD)
+    have d_i: "list_all is_digit ?I" using nat_to_str_digits by (auto simp: list_all_iff dest: in_set_takeD)
+    have d_f: "list_all is_digit ?F" using nat_to_str_digits by (auto simp: list_all_iff dest: in_set_dropD)
     have nat_if: "nat_of_digits (?I @ ?F) = m" by simp
     show ?thesis using pp i_ne len_f d_i d_f nat_if by blast
   qed
   show "print_pos_decimal m k \<noteq> []"
-    using ex by (cases "k = 0") (simp_all add: print_pos_decimal_def)
+  proof (cases "k = 0")
+    case True
+    then show ?thesis using nat_to_str_nonempty[of m] by (simp add: print_pos_decimal_def)
+  next
+    case False
+    then have "k > 0" by simp
+    from ex[OF this] show ?thesis by auto
+  qed
 qed
 
 lemma parse_num_lit_print_pos_decimal:
@@ -696,7 +778,7 @@ next
           show ?thesis by simp
         next
           case False2: False
-          then show ?thesis using False \<open>s = c1 # cs1\<close> Cons by simp
+          then show ?thesis using False \<open>s = c1 # cs1\<close> Cons by auto
         qed
       qed
     qed
@@ -729,9 +811,15 @@ proof (induction "length s" arbitrary: s n rule: nat_less_induct)
         have lt: "length (c2 # cs2) < length s" using \<open>s = c1 # cs1\<close> Cons by simp
         have mn: "m \<ge> length (c2 # cs2)" and kn: "k \<ge> length (c2 # cs2)"
           using "1.prems" nm lk \<open>s = c1 # cs1\<close> Cons by simp_all
-        from "1.hyps"[rule_format, OF lt mn] "1.hyps"[rule_format, OF lt kn]
-             True nm lk \<open>s = c1 # cs1\<close> Cons
-        show ?thesis by simp
+        have h1: "skip_ws_comments_aux m (c2 # cs2) = skip_ws_comments_aux (length (c2 # cs2)) (c2 # cs2)"
+          by (rule "1.hyps"[rule_format, OF lt refl mn])
+        have h2: "skip_ws_comments_aux k (c2 # cs2) = skip_ws_comments_aux (length (c2 # cs2)) (c2 # cs2)"
+          by (rule "1.hyps"[rule_format, OF lt refl kn])
+        have lhs: "skip_ws_comments_aux n s = skip_ws_comments_aux (length (c2 # cs2)) (c2 # cs2)"
+          using True nm \<open>s = c1 # cs1\<close> Cons h1 by simp
+        have rhs: "skip_ws_comments_aux (length s) s = skip_ws_comments_aux (length (c2 # cs2)) (c2 # cs2)"
+          using True \<open>s = c1 # cs1\<close> Cons by simp
+        show ?thesis using lhs rhs by simp
       next
         case False
         show ?thesis
@@ -742,12 +830,18 @@ proof (induction "length s" arbitrary: s n rule: nat_less_induct)
           have lt: "length ?d < length s" using l1 \<open>s = c1 # cs1\<close> Cons by simp
           have mn: "m \<ge> length ?d" and kn: "k \<ge> length ?d"
             using "1.prems" nm lk l1 \<open>s = c1 # cs1\<close> Cons by simp_all
-          from "1.hyps"[rule_format, OF lt mn] "1.hyps"[rule_format, OF lt kn]
-               False True nm lk \<open>s = c1 # cs1\<close> Cons
-          show ?thesis by simp
+          have h1: "skip_ws_comments_aux m ?d = skip_ws_comments_aux (length ?d) ?d"
+            by (rule "1.hyps"[rule_format, OF lt refl mn])
+          have h2: "skip_ws_comments_aux k ?d = skip_ws_comments_aux (length ?d) ?d"
+            by (rule "1.hyps"[rule_format, OF lt refl kn])
+          have lhs: "skip_ws_comments_aux n s = skip_ws_comments_aux (length ?d) ?d"
+            using False True nm \<open>s = c1 # cs1\<close> Cons h1 by simp
+          have rhs: "skip_ws_comments_aux (length s) s = skip_ws_comments_aux (length ?d) ?d"
+            using False True lk \<open>s = c1 # cs1\<close> Cons h2 by simp
+          show ?thesis using lhs rhs by simp
         next
           case False2: False
-          then show ?thesis using False nm lk \<open>s = c1 # cs1\<close> Cons by simp
+          then show ?thesis using False False2 nm lk \<open>s = c1 # cs1\<close> Cons by auto
         qed
       qed
     qed
@@ -780,8 +874,9 @@ lemma skip_ws_comments_slash_non_slash:
 lemma lex_signed_int_len:
   "lex_signed_int s = Some (x, rem) \<Longrightarrow> length rem < length s"
   unfolding lex_signed_int_def
-  by (cases s) (auto simp: Let_def length_dropWhile_le split: if_split_asm,
-      metis length_dropWhile_le less_Suc_eq_le not_less_eq_eq takeWhile_eq_Nil_iff)+
+  by (cases s)
+     (auto simp: Let_def length_dropWhile_le split: if_split_asm
+           intro: le_less_trans[OF length_dropWhile_le])
 
 lemma lex_range_len:
   "lex_range s = RangeOk tok rem \<Longrightarrow> length rem < length s"
@@ -800,6 +895,26 @@ proof -
   with l1 l2 show ?thesis by arith
 qed
 
+definition lex_exp_tail :: "string \<Rightarrow> string \<Rightarrow> (string \<times> string) option" where
+  "lex_exp_tail mant r2 =
+    (case r2 of
+       e # r2' \<Rightarrow> if e = CHR ''e'' \<or> e = CHR ''E'' then
+                    (case r2' of
+                       sg # r2'' \<Rightarrow> if sg = CHR ''+'' \<or> sg = CHR ''-'' then
+                                      if takeWhile is_digit r2'' \<noteq> [] then Some (mant @ [e, sg] @ takeWhile is_digit r2'', dropWhile is_digit r2'')
+                                      else Some (mant, r2)
+                                    else if takeWhile is_digit r2' \<noteq> [] then Some (mant @ [e] @ takeWhile is_digit r2', dropWhile is_digit r2')
+                                    else Some (mant, r2)
+                     | [] \<Rightarrow> Some (mant, r2))
+                  else Some (mant, r2)
+     | [] \<Rightarrow> Some (mant, []))"
+
+lemma lex_exp_tail_len:
+  "lex_exp_tail mant r2 = Some (num_str, rem) \<Longrightarrow> length rem \<le> length r2"
+  unfolding lex_exp_tail_def
+  by (auto split: list.split_asm if_split_asm)
+     (metis length_dropWhile_le le_SucI order_trans)+
+
 lemma lex_number_str_len:
   "lex_number_str s = Some (num_str, rem) \<Longrightarrow> length rem < length s"
 proof -
@@ -810,33 +925,63 @@ proof -
     with H show ?thesis by (simp add: lex_number_str_def)
   next
     case (Cons c cs)
-    have "length (dropWhile P xs) \<le> length xs" for P xs :: string by (rule length_dropWhile_le)
-    from H Cons show ?thesis
-      unfolding lex_number_str_def Let_def
-      apply (cases "is_digit c")
-       apply (auto split: list.split_asm if_split_asm)
-      using length_dropWhile_le apply (metis Cons length_Cons less_Suc_eq_le not_less_eq_eq takeWhile_eq_Nil_iff)
-      using length_dropWhile_le apply (metis Cons length_Cons less_Suc_eq_le order_le_less_trans)
-      using length_dropWhile_le apply (metis Cons length_Cons less_Suc_eq_le order_le_less_trans)
-      using length_dropWhile_le apply (metis Cons length_Cons less_Suc_eq_le order_le_less_trans)
-      using length_dropWhile_le apply (metis Cons length_Cons less_Suc_eq_le order_le_less_trans)
-      using length_dropWhile_le apply (metis Cons length_Cons less_Suc_eq_le order_le_less_trans)
-      using length_dropWhile_le apply (metis Cons length_Cons less_Suc_eq_le order_le_less_trans)
-      using length_dropWhile_le apply (metis Cons length_Cons less_Suc_eq_le order_le_less_trans)
-      using length_dropWhile_le apply (metis Cons length_Cons less_Suc_eq_le order_le_less_trans)
-      using length_dropWhile_le apply (metis Cons length_Cons less_Suc_eq_le order_le_less_trans)
-      using length_dropWhile_le apply (metis Cons length_Cons less_Suc_eq_le order_le_less_trans)
-      using length_dropWhile_le apply (metis Cons length_Cons less_Suc_eq_le order_le_less_trans)
-      using length_dropWhile_le apply (metis Cons length_Cons less_Suc_eq_le order_le_less_trans)
-      done
+    have dw_le: "length (dropWhile P xs) \<le> length xs" for P :: "char \<Rightarrow> bool" and xs :: string
+      by (rule length_dropWhile_le)
+    show ?thesis
+    proof (cases "is_digit c")
+      case True
+      let ?i_part = "takeWhile is_digit (c # cs)"
+      let ?r1 = "dropWhile is_digit (c # cs)"
+      have lr1: "length ?r1 \<le> length cs" using True dw_le[of is_digit cs] by simp
+      show ?thesis
+      proof (cases ?r1)
+        case Nil
+        with True have d_cs: "list_all is_digit cs" by (simp add: list_all_iff dropWhile_eq_Nil_conv)
+        from d_cs have dw_cs: "dropWhile is_digit cs = []"
+          by (auto simp: dropWhile_eq_Nil_conv list_all_iff)
+        from H Cons True show ?thesis
+          by (simp add: lex_number_str_def Let_def dw_cs)
+      next
+        case (Cons d r1')
+        show ?thesis
+        proof (cases "d = CHR ''.''")
+          case d_eq: True
+          from H Cons True \<open>?r1 = d # r1'\<close> d_eq
+          have "lex_exp_tail (c # takeWhile is_digit cs @ CHR ''.'' # takeWhile is_digit r1') (dropWhile is_digit r1') = Some (num_str, rem)"
+            unfolding \<open>s = c # cs\<close> lex_number_str_def Let_def lex_exp_tail_def
+            by simp
+          from lex_exp_tail_len[OF this] dw_le[of is_digit r1'] lr1 \<open>?r1 = d # r1'\<close> Cons
+          show ?thesis unfolding \<open>s = c # cs\<close> by auto
+        next
+          case d_ne: False
+          from H Cons True \<open>?r1 = d # r1'\<close> d_ne
+          have "lex_exp_tail (c # takeWhile is_digit cs) (d # r1') = Some (num_str, rem)"
+            unfolding \<open>s = c # cs\<close> lex_number_str_def Let_def lex_exp_tail_def
+            by simp
+          from lex_exp_tail_len[OF this] lr1 \<open>?r1 = d # r1'\<close> Cons
+          show ?thesis unfolding \<open>s = c # cs\<close> by auto
+        qed
+      qed
+    next
+      case False
+      with H Cons obtain d ds where
+        dd: "c = CHR ''.''" "cs = d # ds" "is_digit d"
+        by (auto simp: lex_number_str_def Let_def split: if_split_asm list.split_asm)
+      from H Cons False dd
+      have "lex_exp_tail (CHR ''.'' # d # takeWhile is_digit ds) (dropWhile is_digit ds) = Some (num_str, rem)"
+        unfolding \<open>s = c # cs\<close> lex_number_str_def Let_def lex_exp_tail_def
+        by simp
+      from lex_exp_tail_len[OF this] dw_le[of is_digit ds] dd Cons
+      show ?thesis unfolding \<open>s = c # cs\<close> by auto
+    qed
   qed
 qed
 
 lemma lex_ident_len:
   "lex_ident s = Some (tok, rem) \<Longrightarrow> length rem < length s"
   unfolding lex_ident_def
-  by (cases s) (auto simp: Let_def length_dropWhile_le split: if_split_asm,
-      metis length_dropWhile_le le_imp_less_Suc)+
+  by (cases s)
+     (auto simp: Let_def split: if_split_asm intro: le_less_trans[OF length_dropWhile_le])
 
 lemma lex_punct_len:
   "lex_punct s = Some (tok, rem) \<Longrightarrow> length rem < length s"
@@ -864,7 +1009,7 @@ proof (induction "length s" arbitrary: s n rule: nat_less_induct)
     obtain m where nm: "n = Suc m" using "1.prems" Cons
       by (cases n) (auto simp: skip_ws_comments_def)
     obtain k where lk: "length s = Suc k"
-      using Cons skip_ws_comments_aux_len[of "length s" s]
+      using Cons skip_ws_comments_aux_len[OF order_refl, of s]
       by (cases s) (auto simp: skip_ws_comments_def)
     show ?thesis
     proof (cases "lex_one (c # cs)")
@@ -874,11 +1019,11 @@ proof (induction "length s" arbitrary: s n rule: nat_less_induct)
       case (Some p)
       obtain tok rem where pr: "p = (tok, rem)" by (cases p)
       from lex_one_len[OF Some[unfolded pr]]
-           skip_ws_comments_aux_len[of "length s" s, folded skip_ws_comments_def] Cons
+           skip_ws_comments_aux_len[OF order_refl, of s, folded skip_ws_comments_def] Cons
       have lt: "length rem < length s" by simp
       have mn: "m \<ge> length rem" and kn: "k \<ge> length rem"
         using lt "1.prems" nm lk by arith+
-      from "1.hyps"[rule_format, OF lt mn] "1.hyps"[rule_format, OF lt kn]
+      from "1.hyps"[rule_format, OF lt refl mn] "1.hyps"[rule_format, OF lt refl kn]
            Cons Some pr nm lk
       show ?thesis by simp
     qed
@@ -889,16 +1034,16 @@ lemma lex_v3_step:
   assumes "skip_ws_comments s = s'" "s' \<noteq> []" "lex_one s' = Some (tok, rem)"
   shows "lex_v3 s = map_option (Cons tok) (lex_v3 rem)"
 proof -
-  from assms(1,2) skip_ws_comments_aux_len[of "length s" s, folded skip_ws_comments_def]
+  from assms(1,2) skip_ws_comments_aux_len[OF order_refl, of s, folded skip_ws_comments_def]
   have ls_pos: "length s > 0" by (cases s) auto
   then obtain k where lk: "length s = Suc k" by (cases "length s") auto
   from lex_one_len[OF assms(3)] assms(1)
-       skip_ws_comments_aux_len[of "length s" s, folded skip_ws_comments_def]
+       skip_ws_comments_aux_len[OF order_refl, of s, folded skip_ws_comments_def]
   have lr: "length rem < length s" by simp
   with lk have kr: "k \<ge> length rem" by simp
   show ?thesis
     using assms lk lex_v3_aux_enough[OF kr]
-    by (simp add: lex_v3_def)
+    by (cases s') (simp_all add: lex_v3_def)
 qed
 
 lemma lex_v3_nil[simp]: "lex_v3 [] = Some []"
@@ -943,7 +1088,7 @@ next
   with assms have c_in: "c = CHR '';'' \<or> c = CHR '','' \<or> c = CHR '')'' \<or> c = CHR '']'' \<or> c = CHR '' '' \<or> c = ch_nl"
     by (auto simp: ok_after_def)
   then have "\<not> is_digit c \<and> c \<noteq> CHR ''.'' \<and> c \<noteq> CHR ''e'' \<and> c \<noteq> CHR ''E'' \<and> \<not> is_ident_cont c"
-    unfolding is_digit_def is_ident_cont_def is_ident_start_def is_alpha_def ch_nl_def
+    unfolding is_digit_def is_ident_cont_def is_ident_start_def is_alpha_def
     by auto
   with Cons show ?thesis by simp
 qed
@@ -953,7 +1098,7 @@ lemma lex_signed_int_digits:
   shows "lex_signed_int (ds @ rest) = Some (int (nat_of_digits ds), rest)"
 proof -
   from assms(1,2) obtain c cs where ccs: "ds = c # cs" "is_digit c" by (cases ds) auto
-  have nc: "c \<noteq> CHR ''-''" using ccs(2) by (simp add: is_digit_def)
+  have nc: "c \<noteq> CHR ''-''" using ccs(2) by (rule is_digit_neq)
   from takeWhile_dropWhile_eq[OF assms(2,3)] ccs nc
   show ?thesis by (simp add: lex_signed_int_def Let_def)
 qed
@@ -1007,7 +1152,7 @@ proof -
       using hf(1) by simp
     from hf(3) kp obtain f0 fs where ff: "F = f0 # fs" by (cases F) auto
     from ff hf(5) have fd: "is_digit f0" by simp
-    then have fnd: "f0 \<noteq> CHR ''.''" by (simp add: is_digit_def)
+    then have fnd: "f0 \<noteq> CHR ''.''" by (rule is_digit_neq)
     have nws: "\<not> is_ascii_ws (CHR ''.'')"
       by (simp add: is_ascii_ws_def ch_tab_def ch_nl_def ch_cr_def)
     show ?thesis using si ff fnd nws
@@ -1036,7 +1181,7 @@ proof -
       using hf(1) by simp
     from hf(3) kp obtain f0 fs where ff: "F = f0 # fs" by (cases F) auto
     from ff hf(5) have fd: "is_digit f0" by simp
-    then have fnd: "f0 \<noteq> CHR ''.''" by (simp add: is_digit_def)
+    then have fnd: "f0 \<noteq> CHR ''.''" by (rule is_digit_neq)
     have nws: "\<not> is_ascii_ws (CHR ''.'')"
       by (simp add: is_ascii_ws_def ch_tab_def ch_nl_def ch_cr_def)
     show ?thesis using si ff fnd nws
@@ -1054,12 +1199,23 @@ proof (cases "k = 0")
     by auto
   from nat_to_str_nonempty[of m] nat_to_str_digits[of m]
   obtain c cs where ccs: "nat_to_str m = c # cs" "is_digit c" by (cases "nat_to_str m") auto
-  from takeWhile_dropWhile_eq[OF nat_to_str_digits, of m rest] nr
+  from nat_to_str_digits[of m] ccs(1) have d_cs: "list_all is_digit cs" by simp
+  from takeWhile_dropWhile_eq[OF nat_to_str_digits[of m], of rest] nr
   have tw: "takeWhile is_digit (nat_to_str m @ rest) = nat_to_str m"
    and dw: "dropWhile is_digit (nat_to_str m @ rest) = rest" by auto
-  from True ccs tw dw nr
+  from d_cs have tw_cs: "takeWhile is_digit cs = cs"
+    and dw_cs: "dropWhile is_digit cs = []"
+    by (auto simp: takeWhile_eq_all_conv dropWhile_eq_Nil_conv list_all_iff)
   show ?thesis
-    by (cases rest; simp add: lex_number_str_def print_pos_decimal_def Let_def)
+  proof (cases rest)
+    case Nil
+    with True ccs show ?thesis
+      by (simp add: lex_number_str_def print_pos_decimal_def Let_def tw_cs dw_cs)
+  next
+    case (Cons r0 rs)
+    with True ccs tw dw nr show ?thesis
+      by (simp add: lex_number_str_def print_pos_decimal_def Let_def)
+  qed
 next
   case False
   then have kp: "k > 0" by simp
@@ -1077,8 +1233,18 @@ next
   from takeWhile_dropWhile_eq[OF hf(5), of rest] nr
   have tw2: "takeWhile is_digit (F @ rest) = F"
    and dw2: "dropWhile is_digit (F @ rest) = rest" by auto
-  show ?thesis using hf(1) ii tw1 dw1 tw2 dw2 nr
-    by (cases rest; simp add: lex_number_str_def Let_def)
+  from hf(5) have tw2_nil: "takeWhile is_digit F = F" and dw2_nil: "dropWhile is_digit F = []"
+    by (auto simp: takeWhile_eq_all_conv dropWhile_eq_Nil_conv list_all_iff)
+  show ?thesis
+  proof (cases rest)
+    case Nil
+    with hf(1) ii tw1 dw1 show ?thesis
+      by (simp add: lex_number_str_def Let_def tw2_nil dw2_nil)
+  next
+    case (Cons r0 rs)
+    with hf(1) ii tw1 dw1 tw2 dw2 nr show ?thesis
+      by (simp add: lex_number_str_def Let_def)
+  qed
 qed
 
 lemma lex_one_print_pos_decimal:
@@ -1105,9 +1271,9 @@ proof -
   from print_pos_decimal_props(1)[of m k] hd_dig
   obtain d ds where dds: "print_pos_decimal m k = d # ds" "is_digit d"
     by (cases "print_pos_decimal m k") auto
-  have d_neq_eq: "d \<noteq> CHR ''=''" using dds(2) by (simp add: is_digit_def)
+  have d_neq_eq: "d \<noteq> CHR ''=''" using dds(2) by (rule is_digit_neq)
   have ns_m: "lex_number_str (CHR ''-'' # print_pos_decimal m k @ rest) = None"
-    by (simp add: lex_number_str_def)
+    by (simp add: lex_number_str_def is_digit_def)
   have id_m: "lex_ident (CHR ''-'' # print_pos_decimal m k @ rest) = None"
     by (simp add: lex_ident_def is_ident_start_def is_alpha_def)
   have pu_m: "lex_punct (CHR ''-'' # print_pos_decimal m k @ rest) = Some (TMinus, print_pos_decimal m k @ rest)"
@@ -1139,6 +1305,32 @@ proof -
   show ?thesis using lr ln li by (simp add: lex_one_def)
 qed
 
+lemma lex_range_lt:
+  assumes "lex_range s = RangeOk (TRange a b) rem"
+  shows "a < b"
+  using assms unfolding lex_range_def
+  by (auto split: option.split_asm list.split_asm if_split_asm)
+
+lemma dropWhile_is_ascii_ws_print_int[simp]:
+  "dropWhile is_ascii_ws (print_int i @ rest) = print_int i @ rest"
+proof (cases "i < 0")
+  case True
+  then show ?thesis
+    by (simp add: print_int_def is_ascii_ws_def)
+next
+  case False
+  from nat_to_str_nonempty[of "nat i"] nat_to_str_digits[of "nat i"]
+  obtain d ds where dds: "nat_to_str (nat i) = d # ds" "is_digit d"
+    by (cases "nat_to_str (nat i)") auto
+  have "\<not> is_ascii_ws d" using dds(2)
+    by (auto simp: is_digit_def is_ascii_ws_def)
+  with False dds(1) show ?thesis by (simp add: print_int_def)
+qed
+
+lemma dropWhile_is_ascii_ws_print_int_nil[simp]:
+  "dropWhile is_ascii_ws (print_int i) = print_int i"
+  using dropWhile_is_ascii_ws_print_int[of i "[]"] by simp
+
 lemma lex_one_range:
   assumes "is_valid_range_str k" "ok_after rest"
   shows "\<exists>a b. a < b \<and> k = print_int a @ ''..'' @ print_int b \<and>
@@ -1146,9 +1338,11 @@ lemma lex_one_range:
                lex_one (k @ rest) = Some (TRange a b, rest)"
 proof -
   from assms(1) obtain a b where
-    ab: "lex_range k = RangeOk (TRange a b) []" "k = print_int a @ ''..'' @ print_int b" "a < b"
+    ab1: "lex_range k = RangeOk (TRange a b) []" "k = print_int a @ ''..'' @ print_int b"
     unfolding is_valid_range_str_def
     by (auto split: range_lex_res.split_asm v3_tok.split_asm list.split_asm if_split_asm)
+  from lex_range_lt[OF ab1(1)] ab1 have ab: "lex_range k = RangeOk (TRange a b) []" "k = print_int a @ ''..'' @ print_int b" "a < b"
+    by simp_all
   have nd1: "\<not> is_digit (CHR ''.'')" by (simp add: is_digit_def)
   from lex_signed_int_print_int[of "''..'' @ print_int b @ rest" a] nd1
   have si1: "lex_signed_int (print_int a @ ''..'' @ print_int b @ rest) = Some (a, ''..'' @ print_int b @ rest)"
@@ -1158,7 +1352,8 @@ proof -
   from ok_after_no_num_cont[OF assms(2)]
   have nr: "rest = [] \<or> (\<not> is_digit (hd rest) \<and> hd rest \<noteq> CHR ''.'' \<and> hd rest \<noteq> CHR ''e'' \<and> hd rest \<noteq> CHR ''E'')"
     by auto
-  from lex_signed_int_print_int[of rest b] nr
+  have nr': "rest = [] \<or> \<not> is_digit (hd rest)" using nr by auto
+  from lex_signed_int_print_int[OF nr', of b]
   have si2: "lex_signed_int (print_int b @ rest) = Some (b, rest)" by simp
   have "lex_range (k @ rest) = RangeOk (TRange a b) rest"
     using ab(2,3) si1 si2 nws nr
@@ -1192,7 +1387,13 @@ proof -
     using nc(1,3) by (simp add: lex_number_str_def)
   have li: "lex_ident (c # rest) = None"
     using nc(4) by (simp add: lex_ident_def)
-  show "lex_one (c # rest) = ..."
+  show "lex_one (c # rest) =
+           Some ((if c = CHR ''('' then TLParen
+                  else if c = CHR '')'' then TRParen
+                  else if c = CHR ''['' then TLBrack
+                  else if c = CHR '']'' then TRBrack
+                  else if c = CHR '','' then TComma
+                  else TSemi), rest)"
     using assms lr ln li by (cases rest; auto simp: lex_one_def lex_punct_def)
 qed
 
@@ -1224,7 +1425,11 @@ proof -
     using nc(1,2) by (simp add: lex_number_str_def)
   have li: "lex_ident (c # CHR '' '' # rest) = None"
     using nc(3) by (simp add: lex_ident_def)
-  show "lex_one (c # CHR '' '' # rest) = ..."
+  show "lex_one (c # CHR '' '' # rest) =
+           Some ((if c = CHR ''+'' then TPlus
+                  else if c = CHR ''-'' then TMinus
+                  else if c = CHR ''*'' then TMul
+                  else TDiv), CHR '' '' # rest)"
     using assms lr ln li by (auto simp: lex_one_def lex_punct_def)
 qed
 
@@ -1239,7 +1444,9 @@ proof -
   have "takeWhile is_ident_cont (''ist('' @ rest) = ''ist''"
    and "dropWhile is_ident_cont (''ist('' @ rest) = CHR ''('' # rest"
     by (simp_all add: is_ident_cont_def is_ident_start_def is_alpha_def is_digit_def)
-  then have li: "lex_ident (''dist('' @ rest) = Some (TKwDist, CHR ''('' # rest)"
+  moreover have "is_ident_start (CHR ''d'')"
+    by (simp add: is_ident_start_def is_alpha_def)
+  ultimately have li: "lex_ident (''dist('' @ rest) = Some (TKwDist, CHR ''('' # rest)"
     by (simp add: lex_ident_def Let_def)
   have si: "lex_signed_int (''dist('' @ rest) = None"
     by (simp add: lex_signed_int_def takeWhile_eq_Nil_iff is_digit_def)
@@ -1260,7 +1467,9 @@ proof -
   have "takeWhile is_ident_cont (''eturn '' @ rest) = ''eturn''"
    and "dropWhile is_ident_cont (''eturn '' @ rest) = CHR '' '' # rest"
     by (simp_all add: is_ident_cont_def is_ident_start_def is_alpha_def is_digit_def)
-  then have li: "lex_ident (''return '' @ rest) = Some (TKwReturn, CHR '' '' # rest)"
+  moreover have "is_ident_start (CHR ''r'')"
+    by (simp add: is_ident_start_def is_alpha_def)
+  ultimately have li: "lex_ident (''return '' @ rest) = Some (TKwReturn, CHR '' '' # rest)"
     by (simp add: lex_ident_def Let_def)
   have si: "lex_signed_int (''return '' @ rest) = None"
     by (simp add: lex_signed_int_def takeWhile_eq_Nil_iff is_digit_def)
@@ -1286,88 +1495,93 @@ fun expr_toks :: "nat \<Rightarrow> ast_expr \<Rightarrow> v3_tok list" where
 | "expr_toks _ (AEVec es) =
     [TLBrack] @ join_sep [TComma] (map (expr_toks 0) es) @ [TRBrack]"
 
+lemma print_expr_prec_head_safe_conj:
+  assumes "wf_ast_expr e"
+  shows "print_expr_prec p e \<noteq> [] \<and>
+         hd (print_expr_prec p e) \<noteq> CHR ''.'' \<and>
+         \<not> is_ascii_ws (hd (print_expr_prec p e)) \<and>
+         hd (print_expr_prec p e) \<noteq> CHR ''/''"
+  using assms
+proof (induction e arbitrary: p)
+  case (AEReal r)
+  from AEReal have dec: "is_decimal_rat r" by simp
+  show ?case
+  proof (cases "r < 0")
+    case True
+    from print_rat_props(2)[OF dec True]
+    show ?thesis
+      by (simp add: is_ascii_ws_def)
+  next
+    case False
+    then have ge0: "r \<ge> 0" by simp
+    from print_rat_props(1)[OF dec ge0]
+    show ?thesis
+      by (auto simp: is_digit_def is_ascii_ws_def)
+  qed
+next
+  case (AEVar x)
+  from AEVar obtain c cs where "x = c # cs" "is_ident_start c"
+    by (cases x) (auto simp: is_valid_ident_def)
+  then show ?case
+    by (auto simp: is_ident_start_def is_alpha_def is_ascii_ws_def)
+next
+  case (AEDist k)
+  from AEDist obtain a b where ab: "k = print_int a @ ''..'' @ print_int b"
+    unfolding wf_ast_expr.simps is_valid_range_str_def
+    by (auto split: range_lex_res.split_asm v3_tok.split_asm list.split_asm if_split_asm)
+  have "print_int a \<noteq> [] \<and> hd (print_int a) \<noteq> CHR ''.'' \<and> \<not> is_ascii_ws (hd (print_int a)) \<and> hd (print_int a) \<noteq> CHR ''/''"
+  proof (cases "a < 0")
+    case True
+    then show ?thesis by (simp add: print_int_def is_ascii_ws_def)
+  next
+    case False
+    from nat_to_str_nonempty[of "nat a"] nat_to_str_digits[of "nat a"]
+    obtain c cs where ccs: "nat_to_str (nat a) = c # cs" "is_digit c"
+      by (cases "nat_to_str (nat a)") auto
+    have "\<not> is_ascii_ws c" "c \<noteq> CHR ''.''" "c \<noteq> CHR ''/''"
+      using ccs(2) by (auto simp: is_digit_def is_ascii_ws_def)
+    with False ccs(1) show ?thesis by (simp add: print_int_def)
+  qed
+  with ab show ?case
+    by (simp_all add: hd_append)
+next
+  case (ADistIndep e)
+  show ?case
+    by (simp_all add: is_ascii_ws_def)
+next
+  case (AEOp bop e1 e2)
+  from AEOp.prems have w1: "wf_ast_expr e1" by simp
+  show ?case
+  proof (cases bop)
+    case Add
+    with AEOp.IH(1)[OF w1, of 0] show ?thesis
+      by (auto simp: Let_def hd_append is_ascii_ws_def)
+  next
+    case Sub
+    with AEOp.IH(1)[OF w1, of 0] show ?thesis
+      by (auto simp: Let_def hd_append is_ascii_ws_def)
+  next
+    case Mul
+    with AEOp.IH(1)[OF w1, of 1] show ?thesis
+      by (auto simp: Let_def hd_append is_ascii_ws_def)
+  next
+    case Div
+    with AEOp.IH(1)[OF w1, of 1] show ?thesis
+      by (auto simp: Let_def hd_append is_ascii_ws_def)
+  qed
+next
+  case (AEVec es)
+  show ?case
+    by (simp_all add: is_ascii_ws_def)
+qed
+
 lemma print_expr_prec_head_safe:
   assumes "wf_ast_expr e"
   shows "print_expr_prec p e \<noteq> []"
     and "hd (print_expr_prec p e) \<noteq> CHR ''.''"
     and "\<not> is_ascii_ws (hd (print_expr_prec p e))"
     and "hd (print_expr_prec p e) \<noteq> CHR ''/''"
-  using assms
-proof (induction e arbitrary: p)
-  case (AEReal r)
-  have h1: "print_expr_prec p (AEReal r) \<noteq> [] \<and>
-            hd (print_expr_prec p (AEReal r)) \<noteq> CHR ''.'' \<and>
-            \<not> is_ascii_ws (hd (print_expr_prec p (AEReal r))) \<and>
-            hd (print_expr_prec p (AEReal r)) \<noteq> CHR ''/''"
-  proof (cases "r < 0")
-    case True
-    from print_rat_props(2)[OF _ True] AEReal
-    show ?thesis
-      by (simp add: is_ascii_ws_def ch_tab_def ch_nl_def ch_cr_def)
-  next
-    case False
-    then have ge0: "r \<ge> 0" by simp
-    from print_rat_props(1)[OF _ ge0] AEReal
-    show ?thesis
-      by (auto simp: is_digit_def is_ascii_ws_def ch_tab_def ch_nl_def ch_cr_def)
-  qed
-  then show "print_expr_prec p (AEReal r) \<noteq> []"
-    and "hd (print_expr_prec p (AEReal r)) \<noteq> CHR ''.''"
-    and "\<not> is_ascii_ws (hd (print_expr_prec p (AEReal r)))"
-    and "hd (print_expr_prec p (AEReal r)) \<noteq> CHR ''/''" by blast+
-next
-  case (AEVar x)
-  then obtain c cs where "x = c # cs" "is_ident_start c"
-    by (cases x) (auto simp: is_valid_ident_def)
-  then show "print_expr_prec p (AEVar x) \<noteq> []"
-    and "hd (print_expr_prec p (AEVar x)) \<noteq> CHR ''.''"
-    and "\<not> is_ascii_ws (hd (print_expr_prec p (AEVar x)))"
-    and "hd (print_expr_prec p (AEVar x)) \<noteq> CHR ''/''"
-    by (auto simp: is_ident_start_def is_alpha_def is_ascii_ws_def ch_tab_def ch_nl_def ch_cr_def)
-next
-  case (AEDist k)
-  then obtain a b where ab: "k = print_int a @ ''..'' @ print_int b"
-    unfolding wf_ast_expr.simps is_valid_range_str_def
-    by (auto split: range_lex_res.split_asm v3_tok.split_asm list.split_asm if_split_asm)
-  have "print_int a \<noteq> [] \<and> hd (print_int a) \<noteq> CHR ''.'' \<and> \<not> is_ascii_ws (hd (print_int a)) \<and> hd (print_int a) \<noteq> CHR ''/''"
-  proof (cases "a < 0")
-    case True
-    then show ?thesis by (simp add: print_int_def is_ascii_ws_def ch_tab_def ch_nl_def ch_cr_def)
-  next
-    case False
-    from nat_to_str_nonempty[of "nat a"] nat_to_str_digits[of "nat a"] False
-    show ?thesis
-      by (auto simp: print_int_def hd_in_set list_all_iff is_digit_def is_ascii_ws_def ch_tab_def ch_nl_def ch_cr_def)
-  qed
-  with ab show "print_expr_prec p (AEDist k) \<noteq> []"
-    and "hd (print_expr_prec p (AEDist k)) \<noteq> CHR ''.''"
-    and "\<not> is_ascii_ws (hd (print_expr_prec p (AEDist k)))"
-    and "hd (print_expr_prec p (AEDist k)) \<noteq> CHR ''/''"
-    by (simp_all add: hd_append)
-next
-  case (ADistIndep e)
-  show "print_expr_prec p (ADistIndep e) \<noteq> []"
-    and "hd (print_expr_prec p (ADistIndep e)) \<noteq> CHR ''.''"
-    and "\<not> is_ascii_ws (hd (print_expr_prec p (ADistIndep e)))"
-    and "hd (print_expr_prec p (ADistIndep e)) \<noteq> CHR ''/''"
-    by (simp_all add: is_ascii_ws_def ch_tab_def ch_nl_def ch_cr_def)
-next
-  case (AEOp bop e1 e2)
-  from AEOp.prems have w1: "wf_ast_expr e1" by simp
-  from AEOp.IH(1)[OF w1]
-  show "print_expr_prec p (AEOp bop e1 e2) \<noteq> []"
-    and "hd (print_expr_prec p (AEOp bop e1 e2)) \<noteq> CHR ''.''"
-    and "\<not> is_ascii_ws (hd (print_expr_prec p (AEOp bop e1 e2)))"
-    and "hd (print_expr_prec p (AEOp bop e1 e2)) \<noteq> CHR ''/''"
-    by (cases bop; simp add: hd_append is_ascii_ws_def ch_tab_def ch_nl_def ch_cr_def)+
-next
-  case (AEVec es)
-  show "print_expr_prec p (AEVec es) \<noteq> []"
-    and "hd (print_expr_prec p (AEVec es)) \<noteq> CHR ''.''"
-    and "\<not> is_ascii_ws (hd (print_expr_prec p (AEVec es)))"
-    and "hd (print_expr_prec p (AEVec es)) \<noteq> CHR ''/''"
-    by (simp_all add: is_ascii_ws_def ch_tab_def ch_nl_def ch_cr_def)
-qed
+  using print_expr_prec_head_safe_conj[OF assms, of p] by blast+
 
 lemma lex_v3_print_expr_prec:
   assumes "wf_ast_expr e" "ok_after rest"
@@ -1398,8 +1612,10 @@ proof (induction e arbitrary: p rest)
     have sk2: "skip_ws_comments (print_pos_decimal m k @ rest) = print_pos_decimal m k @ rest"
       using hd_dig(2) nws2 skip_ws_comments_non_ws_non_slash
       by (cases "print_pos_decimal m k") auto
-    from lex_v3_step[OF sk1 _ lex_one_print_pos_decimal(2)[OF AEReal(2), of m k]]
-         lex_v3_step[OF sk2 _ lex_one_print_pos_decimal(1)[OF AEReal(2), of m k]]
+    have ne1: "CHR ''-'' # print_pos_decimal m k @ rest \<noteq> []" by simp
+    have ne2: "print_pos_decimal m k @ rest \<noteq> []" using hd_dig(2) by simp
+    from lex_v3_step[OF sk1 ne1 lex_one_print_pos_decimal(2)[OF AEReal(2), of m k]]
+         lex_v3_step[OF sk2 ne2 lex_one_print_pos_decimal(1)[OF AEReal(2), of m k]]
          True pr pr'
     show ?thesis by (auto simp: option.map_comp o_def)
   next
@@ -1416,7 +1632,8 @@ proof (induction e arbitrary: p rest)
     have sk2: "skip_ws_comments (print_pos_decimal m k @ rest) = print_pos_decimal m k @ rest"
       using hd_dig(2) nws2 skip_ws_comments_non_ws_non_slash
       by (cases "print_pos_decimal m k") auto
-    from lex_v3_step[OF sk2 _ lex_one_print_pos_decimal(1)[OF AEReal(2), of m k]] False pr
+    have ne2: "print_pos_decimal m k @ rest \<noteq> []" using hd_dig(2) by simp
+    from lex_v3_step[OF sk2 ne2 lex_one_print_pos_decimal(1)[OF AEReal(2), of m k]] False pr
     show ?thesis by simp
   qed
 next
@@ -1435,10 +1652,10 @@ next
   obtain a b where ab: "a < b" "k = print_int a @ ''..'' @ print_int b"
     "lex_range k = RangeOk (TRange a b) []" "lex_one (k @ rest) = Some (TRange a b, rest)" by blast
   from print_expr_prec_head_safe[OF AEDist(1), of p] ab(2)
-  have "k \<noteq> []" "\<not> is_ascii_ws (hd k)" "hd k \<noteq> CHR ''/''" by simp_all
+  have kne: "k \<noteq> []" and hnw: "\<not> is_ascii_ws (hd k)" and hns: "hd k \<noteq> CHR ''/''" by simp_all
   then have sk: "skip_ws_comments (k @ rest) = k @ rest"
     using skip_ws_comments_non_ws_non_slash by (cases k) auto
-  from lex_v3_step[OF sk _ ab(4)] ab(3)
+  from lex_v3_step[OF sk _ ab(4)] ab(3) kne
   show ?case by (cases k) simp_all
 next
   case (ADistIndep e)
@@ -1459,19 +1676,13 @@ next
 next
   case (AEOp bop e1 e2)
   from AEOp.prems(1) have w1: "wf_ast_expr e1" and w2: "wf_ast_expr e2" by simp_all
-  obtain op_prec r_prec where prc: "(op_prec, r_prec) = (case bop of Add \<Rightarrow> (0, 1) | Sub \<Rightarrow> (0, 1) | Mul \<Rightarrow> (1, 2) | Div \<Rightarrow> (1, 2))"
-    by simp
+  obtain op_prec r_prec :: nat where prc: "(op_prec, r_prec) = (case bop of Add \<Rightarrow> (0, 1) | Sub \<Rightarrow> (0, 1) | Mul \<Rightarrow> (1, 2) | Div \<Rightarrow> (1, 2))"
+    by (cases bop) auto
   obtain op_c op_tok where opc:
     "print_binop bop = [CHR '' '', op_c, CHR '' '']"
     "op_c \<in> set ''+-*/''"
     "op_tok = (case bop of Add \<Rightarrow> TPlus | Sub \<Rightarrow> TMinus | Mul \<Rightarrow> TMul | Div \<Rightarrow> TDiv)"
-    "lex_one (op_c # CHR '' '' # print_expr_prec r_prec e2 @ ?tail) = Some (op_tok, CHR '' '' # print_expr_prec r_prec e2 @ ?tail)"
-    for tail
-  proof (cases bop)
-    case Add
-    show ?thesis using that[of "CHR ''+''" TPlus] Add
-      by (simp add: print_binop_def)
-  qed (auto simp: print_binop_def)
+    by (cases bop) (auto simp: print_binop_def)
   have ws_sp: "is_ascii_ws (CHR '' '')" by (simp add: is_ascii_ws_def)
   have body_eq:
     "lex_v3 (print_expr_prec op_prec e1 @ print_binop bop @ print_expr_prec r_prec e2 @ tail) =
@@ -1491,7 +1702,7 @@ next
        map_option (Cons op_tok) (lex_v3 (print_expr_prec r_prec e2 @ tail))"
       using opc(1) opc(3) lex_v3_ws_head[OF ws_sp]
             lex_v3_step[OF lex_one_binop_space(2)[OF c_in] _ lex_one_binop_space(1)[OF c_in]]
-      by (cases bop; simp add: print_binop_def)
+      by (cases bop; auto simp: print_binop_def)
     show ?thesis
       using AEOp.IH(1)[OF w1 ok1] step_op AEOp.IH(2)[OF w2 that]
       by (auto simp: option.map_comp o_def)
@@ -1517,10 +1728,6 @@ next
   qed
 next
   case (AEVec es)
-  have vec_elems:
-    "es \<noteq> [] \<Longrightarrow> list_all wf_ast_expr es \<Longrightarrow>
-     (\<And>e. e \<in> set es \<Longrightarrow> wf_ast_expr e \<Longrightarrow> ok_after (CHR '']'' # rest) \<Longrightarrow>
-           lex_v3 (print_expr_prec 0 e @ CHR '']'' # rest) = ...) \<Longrightarrow> True" by simp
   have inner:
     "list_all (\<lambda>e. \<forall>rest. ok_after rest \<longrightarrow>
        lex_v3 (print_expr_prec 0 e @ rest) = map_option (\<lambda>ts. expr_toks 0 e @ ts) (lex_v3 rest)) es \<Longrightarrow>
@@ -1536,7 +1743,8 @@ next
     show ?case
     proof (cases es')
       case Nil
-      have ok_rb: "ok_after ('']'' @ rest)" by (rule ok_after_char) simp
+      have ok_rb0: "ok_after (CHR '']'' # rest)" by (rule ok_after_char) simp
+      then have ok_rb: "ok_after ('']'' @ rest)" by simp
       have ch_rb: "CHR '']'' \<in> set ''()[],;''" by simp
       have st_rb: "lex_v3 ('']'' @ rest) = map_option (Cons TRBrack) (lex_v3 rest)"
         using lex_v3_step[OF lex_one_char_punct(2)[OF ch_rb] _ lex_one_char_punct(1)[OF ch_rb]] by simp
@@ -1544,8 +1752,9 @@ next
       show ?thesis by (auto simp: option.map_comp o_def)
     next
       case (Cons e2 es2)
-      have ok_cm: "ok_after ('', '' @ join_sep '', '' (map (print_expr_prec 0) es') @ '']'' @ rest)"
+      have ok_cm0: "ok_after (CHR '','' # CHR '' '' # join_sep '', '' (map (print_expr_prec 0) es') @ '']'' @ rest)"
         by (rule ok_after_char) simp
+      then have ok_cm: "ok_after ('', '' @ join_sep '', '' (map (print_expr_prec 0) es') @ '']'' @ rest)" by simp
       have ch_cm: "CHR '','' \<in> set ''()[],;''" by simp
       have st_cm: "lex_v3 ('', '' @ s) = map_option (Cons TComma) (lex_v3 s)" for s
       proof -
@@ -1586,108 +1795,124 @@ lemma expr_toks_nonempty:
   assumes "wf_ast_expr e"
   shows "expr_toks p e \<noteq> []"
   using assms
-  by (induction e arbitrary: p)
-     (auto simp: is_valid_range_str_def split: range_lex_res.split v3_tok.split list.split if_split)
+proof (induction e arbitrary: p)
+  case (AEDist k)
+  then obtain a b where "lex_range k = RangeOk (TRange a b) []"
+    unfolding wf_ast_expr.simps is_valid_range_str_def
+    by (auto split: range_lex_res.split_asm v3_tok.split_asm list.split_asm if_split_asm)
+  then show ?case by simp
+next
+  case (AEOp bop e1 e2)
+  from AEOp.prems have "wf_ast_expr e1" by simp
+  from AEOp.IH(1)[OF this] show ?case by (cases bop; auto simp: Let_def)
+qed auto
 
 lemma sum_ops_len:
   assumes "wf_ast_expr e"
   shows "2 * sum_ops e + 1 \<le> length (expr_toks 0 e)"
   using assms
 proof (induction e)
+  case (AEDist k)
+  from expr_toks_nonempty[OF AEDist.prems, of 0]
+  show ?case by (cases "expr_toks 0 (AEDist k)") auto
+next
   case (AEOp bop e1 e2)
   from expr_toks_nonempty[of e2 1] AEOp.prems have "length (expr_toks 1 e2) \<ge> 1"
     by (cases "expr_toks 1 e2") auto
   with AEOp show ?case by (cases bop) auto
-qed (auto dest: expr_toks_nonempty[of _ 0])
+qed (auto simp: Suc_le_eq)
 
 lemma prod_ops_len:
   assumes "wf_ast_expr e"
   shows "2 * prod_ops e + 1 \<le> length (expr_toks 1 e)"
   using assms
 proof (induction e)
+  case (AEDist k)
+  from expr_toks_nonempty[OF AEDist.prems, of 1]
+  show ?case by (cases "expr_toks 1 (AEDist k)") auto
+next
   case (AEOp bop e1 e2)
   from expr_toks_nonempty[of e2 2] AEOp.prems have "length (expr_toks 2 e2) \<ge> 1"
     by (cases "expr_toks 2 e2") auto
   with AEOp show ?case by (cases bop) auto
-qed (auto dest: expr_toks_nonempty[of _ 1])
+qed (auto simp: Suc_le_eq)
 
-lemma parse_vec_tail_roundtrip:
+lemma parse_vec_tail_roundtrip_conj:
   assumes "list_all wf_ast_expr es"
     and ih: "list_all (\<lambda>e. \<forall>n rest. n \<ge> 4 * length (expr_toks 0 e) + 3 \<longrightarrow>
                 (rest = [] \<or> (hd rest \<noteq> TMul \<and> hd rest \<noteq> TDiv)) \<longrightarrow>
                 parse_sum_fuel n (expr_toks 0 e @ rest) =
                   parse_sum_tail_fuel (n - sum_ops e - 1) e rest) es"
     and fuel: "n \<ge> 4 * length (join_sep [TComma] (map (expr_toks 0) es) @ [TRBrack]) + 4"
-  shows "es = [] \<Longrightarrow> parse_vec_tail_fuel n (TRBrack # rest) = Some ([], rest)"
-    and "es \<noteq> [] \<Longrightarrow>
-           parse_vec_tail_fuel n (TComma # join_sep [TComma] (map (expr_toks 0) es) @ [TRBrack] @ rest) =
-           Some (es, rest)"
+  shows "(es = [] \<longrightarrow> parse_vec_tail_fuel n (TRBrack # rest) = Some ([], rest)) \<and>
+         (es \<noteq> [] \<longrightarrow>
+            parse_vec_tail_fuel n (TComma # join_sep [TComma] (map (expr_toks 0) es) @ [TRBrack] @ rest) =
+            Some (es, rest))"
   using assms
 proof (induction es arbitrary: n)
   case Nil
   from Nil.prems(3) obtain n' where "n = Suc n'" by (cases n) auto
-  then show "es = [] \<Longrightarrow> parse_vec_tail_fuel n (TRBrack # rest) = Some ([], rest)"
-    and "es \<noteq> [] \<Longrightarrow> parse_vec_tail_fuel n (TComma # join_sep [TComma] (map (expr_toks 0) es) @ [TRBrack] @ rest) = Some (es, rest)"
-    using Nil by simp_all
+  then show ?case by simp
 next
   case (Cons e es')
-  show "e # es' = [] \<Longrightarrow> parse_vec_tail_fuel n (TRBrack # rest) = Some ([], rest)" by simp
-  show "e # es' \<noteq> [] \<Longrightarrow>
-          parse_vec_tail_fuel n (TComma # join_sep [TComma] (map (expr_toks 0) (e # es')) @ [TRBrack] @ rest) =
-          Some (e # es', rest)"
-  proof -
-    from Cons.prems(1) have we: "wf_ast_expr e" and wes: "list_all wf_ast_expr es'" by simp_all
-    from Cons.prems(2) have ihe: "\<forall>n rest. n \<ge> 4 * length (expr_toks 0 e) + 3 \<longrightarrow>
-                (rest = [] \<or> (hd rest \<noteq> TMul \<and> hd rest \<noteq> TDiv)) \<longrightarrow>
-                parse_sum_fuel n (expr_toks 0 e @ rest) =
-                  parse_sum_tail_fuel (n - sum_ops e - 1) e rest"
-      and ihes: "list_all (\<lambda>e. \<forall>n rest. n \<ge> 4 * length (expr_toks 0 e) + 3 \<longrightarrow>
-                (rest = [] \<or> (hd rest \<noteq> TMul \<and> hd rest \<noteq> TDiv)) \<longrightarrow>
-                parse_sum_fuel n (expr_toks 0 e @ rest) =
-                  parse_sum_tail_fuel (n - sum_ops e - 1) e rest) es'" by simp_all
-    from expr_toks_nonempty[OF we, of 0] have le_pos: "length (expr_toks 0 e) \<ge> 1"
-      by (cases "expr_toks 0 e") auto
-    from Cons.prems(3) obtain n' where nn: "n = Suc n'" by (cases n) auto
-    let ?tail = "if es' = [] then [TRBrack] @ rest else TComma # join_sep [TComma] (map (expr_toks 0) es') @ [TRBrack] @ rest"
-    have hd_tail: "hd ?tail = TRBrack \<or> hd ?tail = TComma" "?tail \<noteq> []" by auto
-    have n'_e: "n' \<ge> 4 * length (expr_toks 0 e) + 3"
-      using Cons.prems(3) nn by (cases es') auto
-    from sum_ops_len[OF we] n'_e
-    have rem_pos: "n' - sum_ops e - 1 \<ge> 1" by arith
-    then obtain m where mm: "n' - sum_ops e - 1 = Suc m" by (cases "n' - sum_ops e - 1") auto
-    from ihe[rule_format, OF n'_e] hd_tail mm
-    have ps_e: "parse_sum_fuel n' (expr_toks 0 e @ ?tail) = Some (e, ?tail)" by auto
-    have n'_es': "n' \<ge> 4 * length (join_sep [TComma] (map (expr_toks 0) es') @ [TRBrack]) + 4"
-      using Cons.prems(3) nn le_pos by (cases es') auto
-    have vt_es': "parse_vec_tail_fuel n' ?tail = Some (es', rest)"
-    proof (cases "es' = []")
-      case True
-      with Cons.IH(1)[OF wes ihes n'_es'] show ?thesis by simp
-    next
-      case False
-      with Cons.IH(2)[OF wes ihes n'_es'] show ?thesis by simp
-    qed
-    show ?thesis using nn ps_e vt_es' by (cases es') simp_all
-  qed
+  from Cons.prems(1) have we: "wf_ast_expr e" and wes: "list_all wf_ast_expr es'" by simp_all
+  from Cons.prems(2) have ihe: "\<forall>n rest. n \<ge> 4 * length (expr_toks 0 e) + 3 \<longrightarrow>
+              (rest = [] \<or> (hd rest \<noteq> TMul \<and> hd rest \<noteq> TDiv)) \<longrightarrow>
+              parse_sum_fuel n (expr_toks 0 e @ rest) =
+                parse_sum_tail_fuel (n - sum_ops e - 1) e rest"
+    and ihes: "list_all (\<lambda>e. \<forall>n rest. n \<ge> 4 * length (expr_toks 0 e) + 3 \<longrightarrow>
+              (rest = [] \<or> (hd rest \<noteq> TMul \<and> hd rest \<noteq> TDiv)) \<longrightarrow>
+              parse_sum_fuel n (expr_toks 0 e @ rest) =
+                parse_sum_tail_fuel (n - sum_ops e - 1) e rest) es'" by simp_all
+  from expr_toks_nonempty[OF we, of 0] have le_pos: "length (expr_toks 0 e) \<ge> 1"
+    by (cases "expr_toks 0 e") auto
+  from Cons.prems(3) obtain n' where nn: "n = Suc n'" by (cases n) auto
+  let ?tail = "if es' = [] then [TRBrack] @ rest else TComma # join_sep [TComma] (map (expr_toks 0) es') @ [TRBrack] @ rest"
+  have hd_tail: "hd ?tail = TRBrack \<or> hd ?tail = TComma" "?tail \<noteq> []" by auto
+  have n'_e: "n' \<ge> 4 * length (expr_toks 0 e) + 3"
+    using Cons.prems(3) nn by (cases es') auto
+  from sum_ops_len[OF we] n'_e
+  have rem_pos: "n' - sum_ops e - 1 \<ge> 1" by arith
+  then obtain m where mm: "n' - sum_ops e - 1 = Suc m" by (cases "n' - sum_ops e - 1") auto
+  from ihe[rule_format, OF n'_e] hd_tail mm
+  have ps_e: "parse_sum_fuel n' (expr_toks 0 e @ ?tail) = Some (e, ?tail)" by auto
+  have n'_es': "n' \<ge> 4 * length (join_sep [TComma] (map (expr_toks 0) es') @ [TRBrack]) + 4"
+    using Cons.prems(3) nn le_pos by (cases es') auto
+  from Cons.IH[OF wes ihes n'_es']
+  have vt_es': "parse_vec_tail_fuel n' ?tail = Some (es', rest)"
+    by (cases "es' = []") simp_all
+  show ?case using nn ps_e vt_es' by (cases es') simp_all
 qed
 
-lemma parse_expr_toks_roundtrip:
+lemma parse_vec_tail_roundtrip:
+  assumes "list_all wf_ast_expr es"
+    and "list_all (\<lambda>e. \<forall>n rest. n \<ge> 4 * length (expr_toks 0 e) + 3 \<longrightarrow>
+                (rest = [] \<or> (hd rest \<noteq> TMul \<and> hd rest \<noteq> TDiv)) \<longrightarrow>
+                parse_sum_fuel n (expr_toks 0 e @ rest) =
+                  parse_sum_tail_fuel (n - sum_ops e - 1) e rest) es"
+    and "n \<ge> 4 * length (join_sep [TComma] (map (expr_toks 0) es) @ [TRBrack]) + 4"
+  shows "es = [] \<Longrightarrow> parse_vec_tail_fuel n (TRBrack # rest) = Some ([], rest)"
+    and "es \<noteq> [] \<Longrightarrow>
+           parse_vec_tail_fuel n (TComma # join_sep [TComma] (map (expr_toks 0) es) @ [TRBrack] @ rest) =
+           Some (es, rest)"
+  using parse_vec_tail_roundtrip_conj[OF assms] by auto
+
+lemma parse_expr_toks_roundtrip_conj:
   assumes "wf_ast_expr e"
   shows
     "(\<forall>n rest. n \<ge> 4 * length (expr_toks 2 e) + 1 \<longrightarrow>
-        parse_atom_fuel n (expr_toks 2 e @ rest) = Some (e, rest))"
-    and
-    "(\<forall>n rest. n \<ge> 4 * length (expr_toks 1 e) + 2 \<longrightarrow>
+        parse_atom_fuel n (expr_toks 2 e @ rest) = Some (e, rest)) \<and>
+     (\<forall>n rest. n \<ge> 4 * length (expr_toks 1 e) + 2 \<longrightarrow>
         parse_product_fuel n (expr_toks 1 e @ rest) =
-          parse_prod_tail_fuel (n - prod_ops e - 1) e rest)"
-    and
-    "(\<forall>n rest. n \<ge> 4 * length (expr_toks 0 e) + 3 \<longrightarrow>
+          parse_prod_tail_fuel (n - prod_ops e - 1) e rest) \<and>
+     (\<forall>n rest. n \<ge> 4 * length (expr_toks 0 e) + 3 \<longrightarrow>
         (rest = [] \<or> (hd rest \<noteq> TMul \<and> hd rest \<noteq> TDiv)) \<longrightarrow>
         parse_sum_fuel n (expr_toks 0 e @ rest) =
           parse_sum_tail_fuel (n - sum_ops e - 1) e rest)"
   using assms
 proof (induction e)
   case (AEReal r)
+  from AEReal have dec: "is_decimal_rat r" by simp
   have c1: "\<forall>n rest. n \<ge> 4 * length (expr_toks 2 (AEReal r)) + 1 \<longrightarrow>
               parse_atom_fuel n (expr_toks 2 (AEReal r) @ rest) = Some (AEReal r, rest)"
   proof (intro allI impI)
@@ -1697,13 +1922,13 @@ proof (induction e)
     show "parse_atom_fuel n (expr_toks 2 (AEReal r) @ rest) = Some (AEReal r, rest)"
     proof (cases "r < 0")
       case True
-      from print_rat_props(2)[OF AEReal[unfolded wf_ast_expr.simps] True]
+      from print_rat_props(2)[OF dec True]
       have "parse_num_lit (print_rat (- r)) = Some (- r)" by simp
       with True nn show ?thesis by simp
     next
       case False
       then have ge0: "r \<ge> 0" by simp
-      from print_rat_props(1)[OF AEReal[unfolded wf_ast_expr.simps] ge0]
+      from print_rat_props(1)[OF dec ge0]
       have "parse_num_lit (print_rat r) = Some r" by simp
       with False nn show ?thesis by simp
     qed
@@ -1716,7 +1941,10 @@ proof (induction e)
     assume fn: "n \<ge> 4 * length (expr_toks 1 (AEReal r)) + 2"
     then obtain n' where nn: "n = Suc n'" by (cases n) auto
     have "n' \<ge> 4 * length (expr_toks 2 (AEReal r)) + 1" using fn nn by simp
-    from c1[rule_format, OF this] nn show ?thesis by simp
+    from c1[rule_format, OF this, of rest] nn
+    show "parse_product_fuel n (expr_toks 1 (AEReal r) @ rest) =
+            parse_prod_tail_fuel (n - prod_ops (AEReal r) - 1) (AEReal r) rest"
+      by simp
   qed
   have c3: "\<forall>n rest. n \<ge> 4 * length (expr_toks 0 (AEReal r)) + 3 \<longrightarrow>
               (rest = [] \<or> (hd rest \<noteq> TMul \<and> hd rest \<noteq> TDiv)) \<longrightarrow>
@@ -1730,15 +1958,22 @@ proof (induction e)
     have fn': "n' \<ge> 4 * length (expr_toks 1 (AEReal r)) + 2" using fn nn by simp
     have m1: "n' - prod_ops (AEReal r) - 1 \<ge> 1" using fn' by simp
     then obtain m where mm: "n' - prod_ops (AEReal r) - 1 = Suc m" by (cases "n' - prod_ops (AEReal r) - 1") auto
-    from c2[rule_format, OF fn'] mm hr nn
-    show ?thesis by (cases rest) simp_all
+    from c2[rule_format, OF fn', of rest] mm hr nn
+    show "parse_sum_fuel n (expr_toks 0 (AEReal r) @ rest) =
+            parse_sum_tail_fuel (n - sum_ops (AEReal r) - 1) (AEReal r) rest"
+      by (cases rest) simp_all
   qed
   from c1 c2 c3 show ?case by blast
 next
   case (AEVar x)
   have c1: "\<forall>n rest. n \<ge> 4 * length (expr_toks 2 (AEVar x)) + 1 \<longrightarrow>
               parse_atom_fuel n (expr_toks 2 (AEVar x) @ rest) = Some (AEVar x, rest)"
-    by (auto; cases n; simp)
+  proof (intro allI impI)
+    fix n :: nat and rest :: "v3_tok list"
+    assume "n \<ge> 4 * length (expr_toks 2 (AEVar x)) + 1"
+    then obtain n' where "n = Suc n'" by (cases n) auto
+    then show "parse_atom_fuel n (expr_toks 2 (AEVar x) @ rest) = Some (AEVar x, rest)" by simp
+  qed
   have c2: "\<forall>n rest. n \<ge> 4 * length (expr_toks 1 (AEVar x)) + 2 \<longrightarrow>
               parse_product_fuel n (expr_toks 1 (AEVar x) @ rest) =
                 parse_prod_tail_fuel (n - prod_ops (AEVar x) - 1) (AEVar x) rest"
@@ -1747,7 +1982,10 @@ next
     assume fn: "n \<ge> 4 * length (expr_toks 1 (AEVar x)) + 2"
     then obtain n' where nn: "n = Suc n'" by (cases n) auto
     have "n' \<ge> 4 * length (expr_toks 2 (AEVar x)) + 1" using fn nn by simp
-    from c1[rule_format, OF this] nn show ?thesis by simp
+    from c1[rule_format, OF this, of rest] nn
+    show "parse_product_fuel n (expr_toks 1 (AEVar x) @ rest) =
+            parse_prod_tail_fuel (n - prod_ops (AEVar x) - 1) (AEVar x) rest"
+      by simp
   qed
   have c3: "\<forall>n rest. n \<ge> 4 * length (expr_toks 0 (AEVar x)) + 3 \<longrightarrow>
               (rest = [] \<or> (hd rest \<noteq> TMul \<and> hd rest \<noteq> TDiv)) \<longrightarrow>
@@ -1761,21 +1999,28 @@ next
     have fn': "n' \<ge> 4 * length (expr_toks 1 (AEVar x)) + 2" using fn nn by simp
     have "n' - prod_ops (AEVar x) - 1 \<ge> 1" using fn' by simp
     then obtain m where mm: "n' - prod_ops (AEVar x) - 1 = Suc m" by (cases "n' - prod_ops (AEVar x) - 1") auto
-    from c2[rule_format, OF fn'] mm hr nn show ?thesis by (cases rest) simp_all
+    from c2[rule_format, OF fn', of rest] mm hr nn
+    show "parse_sum_fuel n (expr_toks 0 (AEVar x) @ rest) =
+            parse_sum_tail_fuel (n - sum_ops (AEVar x) - 1) (AEVar x) rest"
+      by (cases rest) simp_all
   qed
   from c1 c2 c3 show ?case by blast
 next
   case (AEDist k)
   from AEDist[unfolded wf_ast_expr.simps is_valid_range_str_def]
-  obtain a b where ab: "lex_range k = RangeOk (TRange a b) []" "k = print_int a @ ''..'' @ print_int b" "a < b"
+  obtain a b where ab1: "lex_range k = RangeOk (TRange a b) []" "k = print_int a @ ''..'' @ print_int b"
     by (auto split: range_lex_res.split_asm v3_tok.split_asm list.split_asm if_split_asm)
+  from lex_range_lt[OF ab1(1)] ab1
+  have ab: "lex_range k = RangeOk (TRange a b) []" "k = print_int a @ ''..'' @ print_int b" "a < b"
+    by simp_all
   have c1: "\<forall>n rest. n \<ge> 4 * length (expr_toks 2 (AEDist k)) + 1 \<longrightarrow>
               parse_atom_fuel n (expr_toks 2 (AEDist k) @ rest) = Some (AEDist k, rest)"
   proof (intro allI impI)
     fix n :: nat and rest :: "v3_tok list"
     assume fn: "n \<ge> 4 * length (expr_toks 2 (AEDist k)) + 1"
     then obtain n' where nn: "n = Suc n'" by (cases n) auto
-    show ?thesis using ab nn by simp
+    show "parse_atom_fuel n (expr_toks 2 (AEDist k) @ rest) = Some (AEDist k, rest)"
+      using ab nn by simp
   qed
   have c2: "\<forall>n rest. n \<ge> 4 * length (expr_toks 1 (AEDist k)) + 2 \<longrightarrow>
               parse_product_fuel n (expr_toks 1 (AEDist k) @ rest) =
@@ -1785,7 +2030,10 @@ next
     assume fn: "n \<ge> 4 * length (expr_toks 1 (AEDist k)) + 2"
     then obtain n' where nn: "n = Suc n'" by (cases n) auto
     have "n' \<ge> 4 * length (expr_toks 2 (AEDist k)) + 1" using fn nn by simp
-    from c1[rule_format, OF this] nn show ?thesis by simp
+    from c1[rule_format, OF this, of rest] nn
+    show "parse_product_fuel n (expr_toks 1 (AEDist k) @ rest) =
+            parse_prod_tail_fuel (n - prod_ops (AEDist k) - 1) (AEDist k) rest"
+      by simp
   qed
   have c3: "\<forall>n rest. n \<ge> 4 * length (expr_toks 0 (AEDist k)) + 3 \<longrightarrow>
               (rest = [] \<or> (hd rest \<noteq> TMul \<and> hd rest \<noteq> TDiv)) \<longrightarrow>
@@ -1799,7 +2047,10 @@ next
     have fn': "n' \<ge> 4 * length (expr_toks 1 (AEDist k)) + 2" using fn nn by simp
     have "n' - prod_ops (AEDist k) - 1 \<ge> 1" using fn' by simp
     then obtain m where mm: "n' - prod_ops (AEDist k) - 1 = Suc m" by (cases "n' - prod_ops (AEDist k) - 1") auto
-    from c2[rule_format, OF fn'] mm hr nn show ?thesis by (cases rest) simp_all
+    from c2[rule_format, OF fn', of rest] mm hr nn
+    show "parse_sum_fuel n (expr_toks 0 (AEDist k) @ rest) =
+            parse_sum_tail_fuel (n - sum_ops (AEDist k) - 1) (AEDist k) rest"
+      by (cases rest) simp_all
   qed
   from c1 c2 c3 show ?case by blast
 next
@@ -1819,7 +2070,9 @@ next
     have fn': "n' \<ge> 4 * length (expr_toks 0 e) + 3" using fn nn by simp
     from sum_ops_len[OF we] fn nn have "n' - sum_ops e - 1 \<ge> 1" by simp
     then obtain m where mm: "n' - sum_ops e - 1 = Suc m" by (cases "n' - sum_ops e - 1") auto
-    from ih3[rule_format, OF fn'] mm nn show ?thesis by simp
+    from ih3[rule_format, OF fn', of "TRParen # rest"] mm nn
+    show "parse_atom_fuel n (expr_toks 2 (ADistIndep e) @ rest) = Some (ADistIndep e, rest)"
+      by simp
   qed
   have c2: "\<forall>n rest. n \<ge> 4 * length (expr_toks 1 (ADistIndep e)) + 2 \<longrightarrow>
               parse_product_fuel n (expr_toks 1 (ADistIndep e) @ rest) =
@@ -1829,7 +2082,10 @@ next
     assume fn: "n \<ge> 4 * length (expr_toks 1 (ADistIndep e)) + 2"
     then obtain n' where nn: "n = Suc n'" by (cases n) auto
     have "n' \<ge> 4 * length (expr_toks 2 (ADistIndep e)) + 1" using fn nn by simp
-    from c1[rule_format, OF this] nn show ?thesis by simp
+    from c1[rule_format, OF this, of rest] nn
+    show "parse_product_fuel n (expr_toks 1 (ADistIndep e) @ rest) =
+            parse_prod_tail_fuel (n - prod_ops (ADistIndep e) - 1) (ADistIndep e) rest"
+      by simp
   qed
   have c3: "\<forall>n rest. n \<ge> 4 * length (expr_toks 0 (ADistIndep e)) + 3 \<longrightarrow>
               (rest = [] \<or> (hd rest \<noteq> TMul \<and> hd rest \<noteq> TDiv)) \<longrightarrow>
@@ -1843,7 +2099,10 @@ next
     have fn': "n' \<ge> 4 * length (expr_toks 1 (ADistIndep e)) + 2" using fn nn by simp
     have "n' - prod_ops (ADistIndep e) - 1 \<ge> 1" using fn' by simp
     then obtain m where mm: "n' - prod_ops (ADistIndep e) - 1 = Suc m" by (cases "n' - prod_ops (ADistIndep e) - 1") auto
-    from c2[rule_format, OF fn'] mm hr nn show ?thesis by (cases rest) simp_all
+    from c2[rule_format, OF fn', of rest] mm hr nn
+    show "parse_sum_fuel n (expr_toks 0 (ADistIndep e) @ rest) =
+            parse_sum_tail_fuel (n - sum_ops (ADistIndep e) - 1) (ADistIndep e) rest"
+      by (cases rest) simp_all
   qed
   from c1 c2 c3 show ?case by blast
 next
@@ -1881,7 +2140,8 @@ next
       using fn nn ees l0 by (cases es') auto
     have vt: "parse_vec_tail_fuel n' ?tail = Some (es', rest)"
       using parse_vec_tail_roundtrip[OF wes' ih3_all fn'] by (cases "es' = []") simp_all
-    show ?thesis using nn ees ps0 vt by (cases es') simp_all
+    show "parse_atom_fuel n (expr_toks 2 (AEVec es) @ rest) = Some (AEVec es, rest)"
+      using nn ees ps0 vt by (cases es') simp_all
   qed
   have c2: "\<forall>n rest. n \<ge> 4 * length (expr_toks 1 (AEVec es)) + 2 \<longrightarrow>
               parse_product_fuel n (expr_toks 1 (AEVec es) @ rest) =
@@ -1891,7 +2151,10 @@ next
     assume fn: "n \<ge> 4 * length (expr_toks 1 (AEVec es)) + 2"
     then obtain n' where nn: "n = Suc n'" by (cases n) auto
     have "n' \<ge> 4 * length (expr_toks 2 (AEVec es)) + 1" using fn nn by simp
-    from c1[rule_format, OF this] nn show ?thesis by simp
+    from c1[rule_format, OF this, of rest] nn
+    show "parse_product_fuel n (expr_toks 1 (AEVec es) @ rest) =
+            parse_prod_tail_fuel (n - prod_ops (AEVec es) - 1) (AEVec es) rest"
+      by simp
   qed
   have c3: "\<forall>n rest. n \<ge> 4 * length (expr_toks 0 (AEVec es)) + 3 \<longrightarrow>
               (rest = [] \<or> (hd rest \<noteq> TMul \<and> hd rest \<noteq> TDiv)) \<longrightarrow>
@@ -1905,7 +2168,10 @@ next
     have fn': "n' \<ge> 4 * length (expr_toks 1 (AEVec es)) + 2" using fn nn by simp
     have "n' - prod_ops (AEVec es) - 1 \<ge> 1" using fn' by simp
     then obtain m where mm: "n' - prod_ops (AEVec es) - 1 = Suc m" by (cases "n' - prod_ops (AEVec es) - 1") auto
-    from c2[rule_format, OF fn'] mm hr nn show ?thesis by (cases rest) simp_all
+    from c2[rule_format, OF fn', of rest] mm hr nn
+    show "parse_sum_fuel n (expr_toks 0 (AEVec es) @ rest) =
+            parse_sum_tail_fuel (n - sum_ops (AEVec es) - 1) (AEVec es) rest"
+      by (cases rest) simp_all
   qed
   from c1 c2 c3 show ?case by blast
 next
@@ -1946,18 +2212,22 @@ next
                 parse_sum_tail_fuel (n - sum_ops e1 - 1) e1 (?op_tok # expr_toks 1 e2 @ rest)"
         by simp
       from sum_ops_len[OF w1] have l1: "2 * sum_ops e1 + 1 \<le> length (expr_toks 0 e1)" .
-      have m_pos: "n - sum_ops e1 - 1 \<ge> 1" using fn tok0 l1 by arith
+      have len0: "length (expr_toks 0 (AEOp bop e1 e2)) = length (expr_toks 0 e1) + 1 + length (expr_toks 1 e2)"
+        using tok0 by simp
+      have m_pos: "n - sum_ops e1 - 1 \<ge> 1" using fn len0 l1 by arith
       then obtain m where mm: "n - sum_ops e1 - 1 = Suc m" by (cases "n - sum_ops e1 - 1") auto
       have m_e2: "m \<ge> 4 * length (expr_toks 1 e2) + 2"
-        using fn tok0 l1 mm by arith
+        using fn len0 l1 mm by arith
       from prod_ops_len[OF w2] m_e2 have p2_pos: "m - prod_ops e2 - 1 \<ge> 1" by arith
       then obtain m2 where mm2: "m - prod_ops e2 - 1 = Suc m2" by (cases "m - prod_ops e2 - 1") auto
-      from ih2_2[rule_format, OF m_e2] mm2 hr
+      from ih2_2[rule_format, OF m_e2, of rest] mm2 hr
       have p2: "parse_product_fuel m (expr_toks 1 e2 @ rest) = Some (e2, rest)"
         by (cases rest) simp_all
       have sum_eq: "sum_ops (AEOp bop e1 e2) = Suc (sum_ops e1)" using True by auto
       have m_eq: "m = n - sum_ops (AEOp bop e1 e2) - 1" using mm sum_eq by arith
-      show ?thesis using s1 mm p2 m_eq True by (cases "bop = Add") simp_all
+      show "parse_sum_fuel n (expr_toks 0 (AEOp bop e1 e2) @ rest) =
+              parse_sum_tail_fuel (n - sum_ops (AEOp bop e1 e2) - 1) (AEOp bop e1 e2) rest"
+        using s1 mm p2 m_eq True by (cases "bop = Add") simp_all
     qed
     have c1: "\<forall>n rest. n \<ge> 4 * length (expr_toks 2 (AEOp bop e1 e2)) + 1 \<longrightarrow>
                 parse_atom_fuel n (expr_toks 2 (AEOp bop e1 e2) @ rest) = Some (AEOp bop e1 e2, rest)"
@@ -1974,7 +2244,8 @@ next
       then obtain m where mm: "n' - sum_ops (AEOp bop e1 e2) - 1 = Suc m"
         by (cases "n' - sum_ops (AEOp bop e1 e2) - 1") auto
       from c3[rule_format, OF fn' rp] mm nn tok2
-      show ?thesis by simp
+      show "parse_atom_fuel n (expr_toks 2 (AEOp bop e1 e2) @ rest) = Some (AEOp bop e1 e2, rest)"
+        by simp
     qed
     have c2: "\<forall>n rest. n \<ge> 4 * length (expr_toks 1 (AEOp bop e1 e2)) + 2 \<longrightarrow>
                 parse_product_fuel n (expr_toks 1 (AEOp bop e1 e2) @ rest) =
@@ -1986,7 +2257,10 @@ next
       have tok1: "expr_toks 1 (AEOp bop e1 e2) = expr_toks 2 (AEOp bop e1 e2)" using True by auto
       have fn': "n' \<ge> 4 * length (expr_toks 2 (AEOp bop e1 e2)) + 1" using fn nn tok1 by simp
       have po0: "prod_ops (AEOp bop e1 e2) = 0" using True by auto
-      from c1[rule_format, OF fn'] nn tok1 po0 show ?thesis by simp
+      from c1[rule_format, OF fn', of rest] nn tok1 po0
+      show "parse_product_fuel n (expr_toks 1 (AEOp bop e1 e2) @ rest) =
+              parse_prod_tail_fuel (n - prod_ops (AEOp bop e1 e2) - 1) (AEOp bop e1 e2) rest"
+        by simp
     qed
     from c1 c2 c3 show ?thesis by blast
   next
@@ -2002,19 +2276,23 @@ next
       have tok1: "expr_toks 1 (AEOp bop e1 e2) = expr_toks 1 e1 @ [?op_tok] @ expr_toks 2 e2"
         using mul_div by auto
       have fn1: "n \<ge> 4 * length (expr_toks 1 e1) + 2" using fn tok1 by simp
-      from ih1_2[rule_format, OF fn1] tok1
+      from ih1_2[rule_format, OF fn1, of "?op_tok # expr_toks 2 e2 @ rest"] tok1
       have p1: "parse_product_fuel n (expr_toks 1 (AEOp bop e1 e2) @ rest) =
                 parse_prod_tail_fuel (n - prod_ops e1 - 1) e1 (?op_tok # expr_toks 2 e2 @ rest)"
         by simp
       from prod_ops_len[OF w1] have l1: "2 * prod_ops e1 + 1 \<le> length (expr_toks 1 e1)" .
-      have m_pos: "n - prod_ops e1 - 1 \<ge> 1" using fn tok1 l1 by arith
+      have len1: "length (expr_toks 1 (AEOp bop e1 e2)) = length (expr_toks 1 e1) + 1 + length (expr_toks 2 e2)"
+        using tok1 by simp
+      have m_pos: "n - prod_ops e1 - 1 \<ge> 1" using fn len1 l1 by arith
       then obtain m where mm: "n - prod_ops e1 - 1 = Suc m" by (cases "n - prod_ops e1 - 1") auto
-      have m_e2: "m \<ge> 4 * length (expr_toks 2 e2) + 1" using fn tok1 l1 mm by arith
-      from ih2_1[rule_format, OF m_e2]
+      have m_e2: "m \<ge> 4 * length (expr_toks 2 e2) + 1" using fn len1 l1 mm by arith
+      from ih2_1[rule_format, OF m_e2, of rest]
       have a2: "parse_atom_fuel m (expr_toks 2 e2 @ rest) = Some (e2, rest)" .
       have prod_eq: "prod_ops (AEOp bop e1 e2) = Suc (prod_ops e1)" using mul_div by auto
       have m_eq: "m = n - prod_ops (AEOp bop e1 e2) - 1" using mm prod_eq by arith
-      show ?thesis using p1 mm a2 m_eq mul_div by (cases "bop = Mul") simp_all
+      show "parse_product_fuel n (expr_toks 1 (AEOp bop e1 e2) @ rest) =
+              parse_prod_tail_fuel (n - prod_ops (AEOp bop e1 e2) - 1) (AEOp bop e1 e2) rest"
+        using p1 mm a2 m_eq mul_div by (cases "bop = Mul") simp_all
     qed
     have c3: "\<forall>n rest. n \<ge> 4 * length (expr_toks 0 (AEOp bop e1 e2)) + 3 \<longrightarrow>
                 (rest = [] \<or> (hd rest \<noteq> TMul \<and> hd rest \<noteq> TDiv)) \<longrightarrow>
@@ -2032,7 +2310,10 @@ next
       then obtain m where mm: "n' - prod_ops (AEOp bop e1 e2) - 1 = Suc m"
         by (cases "n' - prod_ops (AEOp bop e1 e2) - 1") auto
       have so0: "sum_ops (AEOp bop e1 e2) = 0" using mul_div by auto
-      from c2[rule_format, OF fn'] mm hr nn tok0 so0 show ?thesis by (cases rest) simp_all
+      from c2[rule_format, OF fn', of rest] mm hr nn tok0 so0
+      show "parse_sum_fuel n (expr_toks 0 (AEOp bop e1 e2) @ rest) =
+              parse_sum_tail_fuel (n - sum_ops (AEOp bop e1 e2) - 1) (AEOp bop e1 e2) rest"
+        by (cases rest) simp_all
     qed
     have c1: "\<forall>n rest. n \<ge> 4 * length (expr_toks 2 (AEOp bop e1 e2)) + 1 \<longrightarrow>
                 parse_atom_fuel n (expr_toks 2 (AEOp bop e1 e2) @ rest) = Some (AEOp bop e1 e2, rest)"
@@ -2048,11 +2329,29 @@ next
       with fn' have "n' - sum_ops (AEOp bop e1 e2) - 1 \<ge> 1" by arith
       then obtain m where mm: "n' - sum_ops (AEOp bop e1 e2) - 1 = Suc m"
         by (cases "n' - sum_ops (AEOp bop e1 e2) - 1") auto
-      from c3[rule_format, OF fn' rp] mm nn tok2 show ?thesis by simp
+      from c3[rule_format, OF fn' rp] mm nn tok2
+      show "parse_atom_fuel n (expr_toks 2 (AEOp bop e1 e2) @ rest) = Some (AEOp bop e1 e2, rest)"
+        by simp
     qed
     from c1 c2 c3 show ?thesis by blast
   qed
 qed
+
+lemma parse_expr_toks_roundtrip:
+  assumes "wf_ast_expr e"
+  shows
+    "(\<forall>n rest. n \<ge> 4 * length (expr_toks 2 e) + 1 \<longrightarrow>
+        parse_atom_fuel n (expr_toks 2 e @ rest) = Some (e, rest))"
+    and
+    "(\<forall>n rest. n \<ge> 4 * length (expr_toks 1 e) + 2 \<longrightarrow>
+        parse_product_fuel n (expr_toks 1 e @ rest) =
+          parse_prod_tail_fuel (n - prod_ops e - 1) e rest)"
+    and
+    "(\<forall>n rest. n \<ge> 4 * length (expr_toks 0 e) + 3 \<longrightarrow>
+        (rest = [] \<or> (hd rest \<noteq> TMul \<and> hd rest \<noteq> TDiv)) \<longrightarrow>
+        parse_sum_fuel n (expr_toks 0 e @ rest) =
+          parse_sum_tail_fuel (n - sum_ops e - 1) e rest)"
+  using parse_expr_toks_roundtrip_conj[OF assms] by blast+
 
 lemma parse_expr_roundtrip:
   assumes "wf_ast_expr e"
@@ -2064,7 +2363,8 @@ proof -
   from sum_ops_len[OF assms(1)] fn have "4 * length ?ts + 4 - sum_ops e - 1 \<ge> 1" by arith
   then obtain m where mm: "4 * length ?ts + 4 - sum_ops e - 1 = Suc m"
     by (cases "4 * length ?ts + 4 - sum_ops e - 1") auto
-  from parse_expr_toks_roundtrip(3)[OF assms(1), rule_format, OF fn] hr mm
+  have hr': "rest = [] \<or> (hd rest \<noteq> TMul \<and> hd rest \<noteq> TDiv)" using hr by auto
+  from parse_expr_toks_roundtrip(3)[OF assms(1), rule_format, OF fn hr'] hr mm
   show ?thesis unfolding parse_expr_def by (cases rest) simp_all
 qed
 
@@ -2083,7 +2383,7 @@ lemma expr_toks_second_not_assign:
   shows "\<not> (\<exists>x op ts'. expr_toks p e @ TSemi # rest = TIdent x # op # ts' \<and>
             op \<in> {TEq, TPlusEq, TMinusEq, TMulEq, TDivEq})"
   using assms
-proof (induction e arbitrary: p rest)
+proof (induction e arbitrary: p)
   case (AEDist k)
   then obtain a b where "lex_range k = RangeOk (TRange a b) []"
     unfolding wf_ast_expr.simps is_valid_range_str_def
@@ -2092,32 +2392,27 @@ proof (induction e arbitrary: p rest)
 next
   case (AEOp bop e1 e2)
   from AEOp.prems have w1: "wf_ast_expr e1" by simp
-  from expr_toks_nonempty[OF w1] have ne1: "expr_toks 0 e1 \<noteq> []" "expr_toks 1 e1 \<noteq> []" by auto
   have hd_not_assign:
-    "\<And>xs. xs \<noteq> [] \<Longrightarrow> hd xs \<in> {TPlus, TMinus, TMul, TDiv} \<Longrightarrow>
-           \<not> (\<exists>x op ts'. (expr_toks q e1 @ xs) @ TSemi # rest = TIdent x # op # ts' \<and>
-                          op \<in> {TEq, TPlusEq, TMinusEq, TMulEq, TDivEq})" for q
-  proof -
-    fix xs assume xn: "xs \<noteq> []" and hxs: "hd xs \<in> {TPlus, TMinus, TMul, TDiv}"
-    show ?thesis
-    proof (cases "length (expr_toks q e1) \<ge> 2")
-      case True
-      then obtain a b cs where abc: "expr_toks q e1 = a # b # cs"
-        by (cases "expr_toks q e1"; cases "tl (expr_toks q e1)") auto
-      from AEOp.IH(1)[OF w1, of q "[]"] abc show ?thesis by auto
-    next
-      case False
-      with expr_toks_nonempty[OF w1, of q] obtain a where "expr_toks q e1 = [a]"
-        by (cases "expr_toks q e1") auto
-      with xn hxs show ?thesis by (cases xs) auto
-    qed
+    "\<not> (\<exists>x op ts'. (expr_toks q e1 @ xs) @ TSemi # rest = TIdent x # op # ts' \<and>
+                    op \<in> {TEq, TPlusEq, TMinusEq, TMulEq, TDivEq})"
+    if xn: "xs \<noteq> []" and hxs: "hd xs \<in> {TPlus, TMinus, TMul, TDiv}" for xs q
+  proof (cases "length (expr_toks q e1) \<ge> 2")
+    case True
+    then obtain a b cs where abc: "expr_toks q e1 = a # b # cs"
+      by (cases "expr_toks q e1"; cases "tl (expr_toks q e1)") auto
+    from AEOp.IH(1)[OF w1, of q] abc show ?thesis by auto
+  next
+    case False
+    with expr_toks_nonempty[OF w1, of q] obtain a where "expr_toks q e1 = [a]"
+      by (cases "expr_toks q e1") (auto simp: Suc_le_eq)
+    with xn hxs show ?thesis by (cases xs) auto
   qed
   from AEOp.prems show ?case
     using hd_not_assign[of "[TPlus] @ expr_toks 1 e2" 0]
           hd_not_assign[of "[TMinus] @ expr_toks 1 e2" 0]
           hd_not_assign[of "[TMul] @ expr_toks 2 e2" 1]
           hd_not_assign[of "[TDiv] @ expr_toks 2 e2" 1]
-    by (cases bop; simp)
+    by (cases bop; simp add: Let_def)
 qed auto
 
 lemma expr_toks_head_not_return:
@@ -2134,7 +2429,7 @@ next
   case (AEOp bop e1 e2)
   from AEOp.prems have w1: "wf_ast_expr e1" by simp
   from expr_toks_nonempty[OF w1] AEOp.IH(1)[OF w1]
-  show ?case by (cases bop; simp add: hd_append)
+  show ?case by (cases bop; auto simp: Let_def hd_append)
 qed auto
 
 lemma parse_stmt_roundtrip:
@@ -2161,6 +2456,17 @@ next
     by (cases "expr_toks 0 e @ TSemi # rest"; simp add: parse_stmt_def;
         cases "tl (expr_toks 0 e @ TSemi # rest)"; auto simp: parse_stmt_def split: v3_tok.split)
 qed
+
+lemma parse_stmts_fuel_Cons:
+  "t \<noteq> TKwReturn \<Longrightarrow>
+   parse_stmts_fuel (Suc n) (t # ts) =
+     (case parse_stmt (t # ts) of
+        None \<Rightarrow> None
+      | Some (s, ts') \<Rightarrow>
+          (case parse_stmts_fuel n ts' of
+             None \<Rightarrow> None
+           | Some (ss, ts'') \<Rightarrow> Some (s # ss, ts'')))"
+  by (cases t) simp_all
 
 lemma parse_stmts_roundtrip:
   assumes "list_all wf_ast_stmt ss"
@@ -2192,14 +2498,15 @@ next
       show ?thesis by (simp add: hd_append)
     qed
   qed
-  from hd_nr(1) have ls: "length (stmt_toks s) \<ge> 1" by (cases "stmt_toks s") auto
+  from hd_nr(1) obtain t0 ts0 where sts: "stmt_toks s = t0 # ts0" by (cases "stmt_toks s") auto
+  from hd_nr(2) sts have t0_nr: "t0 \<noteq> TKwReturn" by simp
+  from sts have ls: "length (stmt_toks s) \<ge> 1" by simp
   from Cons.prems(2) obtain n' where nn: "n = Suc n'" by (cases n) auto
   have fn': "n' \<ge> Suc (length (concat (map stmt_toks ss')))"
     using Cons.prems(2) nn ls by simp
   from parse_stmt_roundtrip[OF ws, of "concat (map stmt_toks ss') @ TKwReturn # rest"]
-       Cons.IH[OF wss fn'] hd_nr nn
-  show ?case
-    by (cases "stmt_toks s") (simp_all split: v3_tok.split)
+       Cons.IH[OF wss fn'] parse_stmts_fuel_Cons[OF t0_nr] sts nn
+  show ?case by simp
 qed
 
 lemma lex_v3_print_stmt:
@@ -2217,7 +2524,8 @@ proof -
     case (ASAssign x e)
     with assms(1) have vx: "is_valid_ident x" and we: "wf_ast_expr e" by simp_all
     have ok_eq: "ok_after ('' = '' @ print_expr e @ '';'' @ rest)"
-      by (rule ok_after_space_non_dot) (simp_all add: is_ascii_ws_def ch_tab_def ch_nl_def ch_cr_def)
+      using ok_after_space_non_dot[of "CHR ''=''" "CHR '' '' # print_expr e @ '';'' @ rest"]
+      by (simp add: is_ascii_ws_def)
     from vx obtain c cs where ccs: "x = c # cs" "is_ident_start c" by (cases x) (auto simp: is_valid_ident_def)
     have nws: "\<not> is_ascii_ws c" "c \<noteq> CHR ''/''"
       using ccs(2) by (auto simp: is_ident_start_def is_alpha_def is_ascii_ws_def ch_tab_def ch_nl_def ch_cr_def)
@@ -2263,14 +2571,18 @@ proof -
       then show ?thesis using skip_ws_comments_slash_non_slash[of "CHR ''='' # CHR '' '' # t"] by simp
     next
       case False
-      have "\<not> is_ascii_ws uc" using uop(2)
-        by (auto simp: is_ascii_ws_def ch_tab_def ch_nl_def ch_cr_def)
-      with False show ?thesis by (rule skip_ws_comments_non_ws_non_slash)
+      have nws_uc: "\<not> is_ascii_ws uc" using uop(2)
+        by (auto simp: is_ascii_ws_def)
+      from nws_uc False show ?thesis by (rule skip_ws_comments_non_ws_non_slash)
     qed
+    have uc_nd: "\<not> is_digit uc" and uc_ni: "\<not> is_ident_start uc" and uc_np: "uc \<noteq> CHR ''.''"
+      and eq_nd: "\<not> is_digit (CHR ''='')" and minus_nd: "\<not> is_digit (CHR ''-'')" "\<not> is_ident_start (CHR ''-'')"
+      using uop(2) by (auto simp: is_digit_def is_ident_start_def is_alpha_def)
     have lo_up: "lex_one (uc # CHR ''='' # CHR '' '' # t) = Some (utok, CHR '' '' # t)" for t
-      using uop(2,3)
-      by (cases bop; simp add: lex_one_def lex_range_def lex_signed_int_def takeWhile_eq_Nil_iff is_digit_def
-                               lex_number_str_def lex_ident_def is_ident_start_def is_alpha_def lex_punct_def)
+      using uop
+      by (cases bop; auto simp: lex_one_def lex_range_def lex_signed_int_def takeWhile_eq_Nil_iff
+                                print_update_op_def uc_nd uc_ni uc_np eq_nd minus_nd
+                                lex_number_str_def lex_ident_def lex_punct_def)
     have st_up: "lex_v3 ('' '' @ print_update_op bop @ '' '' @ print_expr e @ '';'' @ rest) =
                  map_option (Cons utok) (lex_v3 (print_expr e @ '';'' @ rest))"
       using uop(1) lex_v3_ws_head[OF ws_sp] lex_v3_step[OF sk_up _ lo_up] by simp
@@ -2315,7 +2627,8 @@ proof (cases a)
     proof (cases ss')
       case Nil
       have ok_ret: "ok_after (ch_nl # ''return '' @ print_expr e @ '';'')"
-        by (rule ok_after_nl_non_dot) (simp_all add: is_ascii_ws_def ch_tab_def ch_nl_def ch_cr_def)
+        using ok_after_nl_non_dot[of "CHR ''r''" "''eturn '' @ print_expr e @ '';''"]
+        by (simp add: is_ascii_ws_def)
       from Cons.prems(1) Nil lex_v3_print_stmt[OF _ ok_ret, of s] lex_v3_ws_head[OF ws_nl] ret_toks
       show ?thesis by simp
     next
