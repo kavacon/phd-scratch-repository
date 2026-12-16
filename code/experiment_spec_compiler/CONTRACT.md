@@ -6,7 +6,7 @@ This document specifies the architecture, TCB, and interfaces for `experiment_sp
 
 ## 0. Scope & Non-Leakage Rules
 
-- **In scope (Stages 0–3):** Surface grammar of `Syntax.thy` (`SourceSyntax.thy`), `Value-dist` (`vdist`) generic MLIR dialect (`MLIRSyntax.thy`), Isabelle computational elaborator (`Elaborate.thy`), zero-rewrite pass spine (`mem2reg`, `sccp`, `cse`, `canonicalize`, `resolve-vdist-instances`), compositional Isabelle validator (`Validator.thy` + `Export.thy` + Poly/ML CLI `spec-validator`), and Stage 3 proven algebraic rewrites (`x ± 0`, `(x ± c1) ± c2`).
+- **In scope (Stages 0–4):** Surface grammar of `Syntax.thy` (`SourceSyntax.thy`), `Value-dist` (`vdist`) generic MLIR dialect (`MLIRSyntax.thy`), Isabelle computational elaborator (`Elaborate.thy`), zero-rewrite pass spine (`mem2reg`, `sccp`, `cse`, `canonicalize`, `resolve-vdist-instances`), compositional Isabelle validator (`Validator.thy` + `Export.thy` + Poly/ML CLI `spec-validator`), and Stage 3/4 proven algebraic rewrites (`x ± 0`, `(x ± c1) ± c2`, `x * 1`, `1 * x`, `x / 1`, `(x * c1) * c2`, and `Commutative` `vdist.add`/`vdist.mul` matching). See [AGENTS.md](AGENTS.md) for local coding and verification standards.
 - **Hard-stopped (Stretch Goals S1–S4 — DO NOT IMPLEMENT):**
   - `S1`: Small-step continuation machine (`M1–M5`).
   - `S2`: Booleans, comparisons, conditionals (`scf.if`), structured loops (`scf.for`/`scf.while`), or recursion.
@@ -86,9 +86,9 @@ number         ::= ["-"] literal
 ### Operations (Generic MLIR Form)
 1. `"vdist.const"() <{value = #vdist.rat<num, den>}> : () -> !vdist.real` (`[Pure, ConstantLike]`)
 2. `"vdist.dist"() <{law = "law_name"}> : () -> !vdist.dist<!vdist.real>` (`Res<..., [MemAlloc]>`)
-3. `"vdist.add"(%lhs, %rhs) : (T1, T2) -> T3` (`[Pure]`, folds only two `vdist.const` operands)
+3. `"vdist.add"(%lhs, %rhs) : (T1, T2) -> T3` (`[Pure, Commutative]`, folds only two `vdist.const` operands)
 4. `"vdist.sub"(%lhs, %rhs) : (T1, T2) -> T3` (`[Pure]`, folds only two `vdist.const` operands)
-5. `"vdist.mul"(%lhs, %rhs) : (T1, T2) -> T3` (`[Pure]`, folds only two `vdist.const` operands)
+5. `"vdist.mul"(%lhs, %rhs) : (T1, T2) -> T3` (`[Pure, Commutative]`, folds only two `vdist.const` operands)
 6. `"vdist.div"(%lhs, %rhs) : (T1, T2) -> T3` (`[Pure]`, folds only two `vdist.const` operands when `rhs != 0`)
 7. `"vdist.dot"(%lhs, %rhs) : (!vdist.vec<...>, !vdist.vec<...>) -> T_scalar` (`[Pure]`)
 8. `"vdist.vec"(%e0, %e1, ...) : (T0, T1, ...) -> !vdist.vec<T0, T1, ...>` (`[Pure]`)
@@ -104,12 +104,14 @@ Plus `"memref.alloca"() <{operandSegmentSizes = array<i32: 0, 0>}> : () -> memre
   3. `--cse` (stock)
   4. `--canonicalize` (stock)
   5. `--resolve-vdist-instances` (custom `Value-dist`)
-- **Stage 3 Proven Algebraic Rewrites** (switchable `--vdist-rewrites`):
+- **Stage 3/4 Proven Algebraic Rewrites & Traits** (switchable `--vdist-rewrites` + `Commutative` stock canonicalize/CSE):
   - Only Isabelle-proved `strict_op`-sound rules:
-    1. `x + 0 -> x` and `0 + x -> x`
-    2. `x - 0 -> x`
-    3. `(x ± c1) ± c2 -> x ± (c1 ± c2)` for constant `#vdist.rat` `c1, c2`
-  - Explicitly **forbidden**: `0 * x -> 0` and `x - x -> 0` (they erase `↯` / `None`).
+    1. Additive identities: `x + 0 -> x`, `0 + x -> x`, `x - 0 -> x`
+    2. Additive combining: `(x ± c1) ± c2 -> x ± (c1 ± c2)` for constant `#vdist.rat` `c1, c2`
+    3. Multiplicative identities: `x * 1 -> x`, `1 * x -> x`, `x / 1 -> x` (scalar & compatible vectors)
+    4. Multiplicative combining: `(x * c1) * c2 -> x * (c1 * c2)` for `#vdist.rat` `c1, c2` (overflow-guarded, retaining strict `x * 0` if `c1 * c2 == 0`)
+    5. `Commutative` trait on `vdist.add` and `vdist.mul` (stock `--canonicalize` / `--cse`, matched by commutative backtracking `SymMatch.match_pairs`)
+  - Explicitly **forbidden**: `0 * x -> 0`, `x * 0 -> 0`, and `x - x -> 0` (they erase `↯` / `None`).
 
 ---
 

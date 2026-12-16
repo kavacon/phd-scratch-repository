@@ -76,6 +76,24 @@ def _adversarial_cases() -> list[tuple[str, str, str, str]]:
     c6b = compile_program(src6b)
     zero_real_post = compile_program("return 0;").mlir_post
 
+    # 7. Stage 4 adversarial cases: wrong non-commutative op under commutativity,
+    #    correlated same-law leaf mismatch, dropped independence across x * 1,
+    #    and failure-erasing mul combine to bare zero.
+    src7a = "a = 0..4; b = 0..8; return (a + b) + (b - a);"
+    c7a = compile_program(src7a)
+    bad7a = compile_program("a = 0..4; b = 0..8; return (a + b) + (a - b);").mlir_post
+
+    src7b = "a = 0..4; b = <a * 1>; return b - a;"
+    c7b = compile_program(src7b)
+    bad7b = compile_program("a = 0..4; b = a * 1; return b - a;").mlir_post
+
+    src7c = "a = 0..4; return ((1 / a) * 2) * 0;"
+    c7c = compile_program(src7c)
+
+    src7d = "a = 0..4; b = 0..4; return (a + 1) + (b - a);"
+    c7d = compile_program(src7d)
+    bad7d = compile_program("a = 0..4; b = 0..4; return (a + 1) + (a - b);").mlir_post
+
     return [
         ("1_broken_independence_bogus_cse", src1, c1.mlir_pre, bad1),
         ("2a_dropped_indep_add_zero", src2a, c2a.mlir_pre, bad2a),
@@ -86,6 +104,10 @@ def _adversarial_cases() -> list[tuple[str, str, str, str]]:
         ("5_wrong_return_ssa", src3a, c3a.mlir_pre, bad5),
         ("6a_failure_erasing_zero_mul_inv", src6a, c6a.mlir_pre, zero_real_post),
         ("6b_failure_erasing_inv_sub_inv", src6b, c6b.mlir_pre, zero_real_post),
+        ("7a_commutative_correlation_swap", src7a, c7a.mlir_pre, bad7a),
+        ("7b_dropped_indep_mul_one", src7b, c7b.mlir_pre, bad7b),
+        ("7c_failure_erasing_mul_combine_zero", src7c, c7c.mlir_pre, zero_real_post),
+        ("7d_commutative_same_law_leaf_mismatch", src7d, c7d.mlir_pre, bad7d),
     ]
 
 

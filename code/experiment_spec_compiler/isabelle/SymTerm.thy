@@ -7,7 +7,7 @@ section \<open>Symbolic RV Terms, Normalisation, Typing, and Law-Table Realisati
 text \<open>
   Defines the symbolic scalar and vector value representation (\<open>sym_scalar\<close>,
   \<open>sym_val\<close>), \<open>strict_op\<close>-sound algebraic constant folding (\<open>sym_add_rat\<close>,
-  \<open>sym_op\<close>, \<open>sym_op_val\<close>), leaf-index realisation into Model B values and
+  \<open>sym_mul_rat\<close>, \<open>sym_op\<close>, \<open>sym_op_val\<close>), leaf-index realisation into Model B values and
   law tables (\<open>eval_sym_err\<close>, \<open>sem_sym_scalar\<close>, \<open>sem_sym_val\<close>, \<open>table_of_laws\<close>),
   typing (\<open>sym_scalar_has_type\<close>, \<open>sym_val_has_type\<close>), and symbolic
   re-preparation (\<open>sym_fresh_scalar_inst\<close>).
@@ -41,6 +41,30 @@ lemma strict_op_const_Add_const_left:
   "strict_op Add (strict_op Add (Some c1) x) (Some c2) = strict_op Add x (Some (c1 + c2))"
   by (cases x) simp_all
 
+lemma strict_op_Mul_one_right:
+  "strict_op Mul x (Some 1) = x"
+  by (cases x) simp_all
+
+lemma strict_op_Mul_one_left:
+  "strict_op Mul (Some 1) x = x"
+  by (cases x) simp_all
+
+lemma strict_op_Div_one_right:
+  "strict_op Div x (Some 1) = x"
+  by (cases x) simp_all
+
+lemma strict_op_Mul_comm:
+  "strict_op Mul x y = strict_op Mul y x"
+  by (cases x; cases y) simp_all
+
+lemma strict_op_Mul_Mul_const:
+  "strict_op Mul (strict_op Mul x (Some c1)) (Some c2) = strict_op Mul x (Some (c1 * c2))"
+  by (cases x) simp_all
+
+lemma strict_op_const_Mul_const_left:
+  "strict_op Mul (strict_op Mul (Some c1) x) (Some c2) = strict_op Mul x (Some (c1 * c2))"
+  by (cases x) simp_all
+
 datatype sym_scalar =
   SymRat rat
 | SymLeaf nat
@@ -58,12 +82,20 @@ fun sym_add_rat :: "sym_scalar \<Rightarrow> rat \<Rightarrow> sym_scalar" where
 | "sym_add_rat (SymOp Add (SymRat c) x) b = sym_add_rat x (c + b)"
 | "sym_add_rat x b = (if b = 0 then x else SymOp Add x (SymRat b))"
 
+fun sym_mul_rat :: "sym_scalar \<Rightarrow> rat \<Rightarrow> sym_scalar" where
+  "sym_mul_rat (SymRat a) b = SymRat (a * b)"
+| "sym_mul_rat (SymOp Mul x (SymRat c)) b = sym_mul_rat x (c * b)"
+| "sym_mul_rat (SymOp Mul (SymRat c) x) b = sym_mul_rat x (c * b)"
+| "sym_mul_rat x b = (if b = 1 then x else SymOp Mul x (SymRat b))"
+
 fun sym_op :: "binop \<Rightarrow> sym_scalar \<Rightarrow> sym_scalar \<Rightarrow> sym_scalar" where
   "sym_op Add a (SymRat b) = sym_add_rat a b"
 | "sym_op Add (SymRat a) b = sym_add_rat b a"
 | "sym_op Sub a (SymRat b) = sym_add_rat a (- b)"
-| "sym_op Mul (SymRat a) (SymRat b) = SymRat (a * b)"
+| "sym_op Mul a (SymRat b) = sym_mul_rat a b"
+| "sym_op Mul (SymRat a) b = sym_mul_rat b a"
 | "sym_op Div (SymRat a) (SymRat b) = (if b = 0 then SymOp Div (SymRat a) (SymRat b) else SymRat (a / b))"
+| "sym_op Div a (SymRat b) = (if b = 1 then a else SymOp Div a (SymRat b))"
 | "sym_op bop a b = SymOp bop a b"
 
 fun sym_has_leaf :: "sym_scalar \<Rightarrow> bool" where
@@ -152,6 +184,14 @@ lemma sym_leaves_add_rat[simp]:
   "sym_leaves (sym_add_rat x b) = sym_leaves x"
   by (induction x b rule: sym_add_rat.induct) auto
 
+lemma sym_has_leaf_mul_rat[simp]:
+  "sym_has_leaf (sym_mul_rat x b) = sym_has_leaf x"
+  by (induction x b rule: sym_mul_rat.induct) auto
+
+lemma sym_leaves_mul_rat[simp]:
+  "sym_leaves (sym_mul_rat x b) = sym_leaves x"
+  by (induction x b rule: sym_mul_rat.induct) auto
+
 lemma sym_has_leaf_op[simp]:
   "sym_has_leaf (sym_op bop a b) \<longleftrightarrow> (sym_has_leaf a \<or> sym_has_leaf b)"
   by (induction bop a b rule: sym_op.induct) auto
@@ -167,12 +207,20 @@ lemma eval_sym_err_add_rat[simp]:
      (simp_all add: of_rat_add of_rat_diff strict_op_Add_Add_const strict_op_Sub_Add_const
                     strict_op_const_Add_const_left strict_op_Add_zero_right)
 
+lemma eval_sym_err_mul_rat[simp]:
+  "eval_sym_err (sym_mul_rat x b) \<omega> =
+   strict_op Mul (eval_sym_err x \<omega>) (Some (of_rat b))"
+  by (induction x b rule: sym_mul_rat.induct)
+     (simp_all add: of_rat_mult strict_op_Mul_Mul_const strict_op_const_Mul_const_left strict_op_Mul_one_right)
+
 lemma eval_sym_err_op[simp]:
   "eval_sym_err (sym_op bop a b) \<omega> =
    strict_op bop (eval_sym_err a \<omega>) (eval_sym_err b \<omega>)"
   by (induction bop a b rule: sym_op.induct)
      (simp_all add: strict_op_Add_comm strict_op_Add_zero_left of_rat_minus
-                    strict_op_Sub_eq_Add_uminus of_rat_mult of_rat_divide)
+                    strict_op_Sub_eq_Add_uminus of_rat_mult of_rat_divide
+                    strict_op_Mul_comm strict_op_Mul_one_left strict_op_Mul_one_right
+                    strict_op_Div_one_right)
 
 lemma sem_sym_scalar_op:
   "sem_sym_scalar (sym_op bop a b) =

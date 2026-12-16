@@ -84,14 +84,15 @@ def VDist_DistOp : VDist_Op<"dist"> {
   let results = (outs Res<VDist_Dist, "independent random variable", [MemAlloc]>:$result);
 }
 
-class VDist_ArithOp<string mnemonic> : VDist_Op<mnemonic, [Pure]> {
+class VDist_ArithOp<string mnemonic, list<Trait> extraTraits = []>
+    : VDist_Op<mnemonic, !listconcat([Pure], extraTraits)> {
   let arguments = (ins VDist_Any:$lhs, VDist_Any:$rhs);
   let results = (outs VDist_Any:$result);
   let hasVerifier = 1;
   let hasFolder = 1;
 }
 
-def VDist_AddOp : VDist_ArithOp<"add"> {
+def VDist_AddOp : VDist_ArithOp<"add", [Commutative]> {
   let summary = "strict scalar or elementwise vector addition";
 }
 
@@ -99,7 +100,7 @@ def VDist_SubOp : VDist_ArithOp<"sub"> {
   let summary = "strict scalar or elementwise vector subtraction";
 }
 
-def VDist_MulOp : VDist_ArithOp<"mul"> {
+def VDist_MulOp : VDist_ArithOp<"mul", [Commutative]> {
   let summary = "strict scalar or scalar-vector multiplication";
 }
 
