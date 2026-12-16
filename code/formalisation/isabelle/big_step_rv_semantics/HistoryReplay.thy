@@ -249,8 +249,6 @@ proof -
   show ?thesis by (simp add: Let_def)
 qed
 
-lemmas history_replay_scalar_law_gen = replay_rv_obs_equiv_gen
-
 lemma replay_rv_obs_equiv_law:
   assumes wf: "wf_state \<eta> \<Sigma>"
     and wf': "wf_table \<Sigma>'" and ext: "\<Sigma> \<sqsubseteq> \<Sigma>'"
@@ -277,8 +275,6 @@ proof -
   show ?thesis by (simp add: Let_def upd1 upd2)
 qed
 
-lemmas history_replay_scalar_law = replay_rv_obs_equiv_law
-
 lemma replay_rv_obs_equiv:
   assumes wf: "wf_state \<eta> \<Sigma>"
     and wf': "wf_table \<Sigma>'" and ext: "\<Sigma> \<sqsubseteq> \<Sigma>'"
@@ -303,8 +299,6 @@ proof -
   from replay_rv_obs_equiv_law[OF wf wf' ext rvX ro_dom rvY roY same_out]
   show ?thesis .
 qed
-
-lemmas history_replay_scalar = replay_rv_obs_equiv
 
 lemma replay_scalar_obs_equiv_gen:
   assumes wf1: "wf_state \<eta>1 \<Sigma>1" and wf2: "wf_state \<eta>2 \<Sigma>2"
@@ -340,8 +334,6 @@ next
   show ?thesis by (simp add: Let_def)
 qed
 
-lemmas history_replay_scalar_val_law_gen = replay_scalar_obs_equiv_gen
-
 theorem replay_scalar_prog_equiv:
   assumes wf: "wf_state \<eta> \<Sigma>"
     and wf': "wf_table \<Sigma>'" and ext: "\<Sigma> \<sqsubseteq> \<Sigma>'"
@@ -371,8 +363,6 @@ proof -
              eval_p (\<eta>(x \<mapsto> VScalar (SRV (proj_inst s)))) (\<Sigma>(s \<mapsto> out_law \<Sigma> (SRV X))) p \<mu>"
     using A1_adequacy_p by (simp add: Let_def)
 qed
-
-lemmas history_replay_prog_equiv = replay_scalar_prog_equiv
 
 section \<open>History Replay for \<open>E_Dist_Indep\<close>\<close>
 
@@ -415,8 +405,6 @@ proof -
     by (simp add: obs_equiv_def)
   with wf1' wf2'' ext1 show ?thesis by (simp add: Let_def)
 qed
-
-lemmas history_replay_dist_indep_step = replay_dist_indep_step
 
 theorem replay_dist_indep:
   assumes wf1: "wf_state \<eta>1 \<Sigma>1" and wf2: "wf_state \<eta>2 \<Sigma>2"
@@ -462,7 +450,5 @@ proof -
        table_ext_trans[OF ext1a ext1b] de1 A1_adequacy_e[of \<eta>1 \<Sigma>1 "EDistIndep e" ?v1 ?\<Sigma>1']
   show ?thesis by (simp add: Let_def)
 qed
-
-lemmas history_replay_dist_indep = replay_dist_indep
 
 end

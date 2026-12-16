@@ -4,11 +4,18 @@ begin
 
 section \<open>Executable Surface AST and Law-Environment Interpretation\<close>
 
+text \<open>
+  Defines the executable surface AST (\<open>ast_expr\<close>, \<open>ast_stmt\<close>, \<open>ast_prog\<close>),
+  law-environment interpretation into Model B (\<open>interp_expr\<close>, \<open>interp_stmt\<close>,
+  \<open>interp_ast_stmts\<close>, \<open>interp_prog\<close>), and the Value-Dist IR (\<open>ir_op\<close>, \<open>ir_prog\<close>)
+  together with its big-step denotation \<open>denote_ir\<close>.
+\<close>
+
 datatype ast_expr =
   AEReal rat
 | AEVar vname
 | AEDist string
-| ADistIndep ast_expr
+| AEDistIndep ast_expr
 | AEOp binop ast_expr ast_expr
 | AEVec "ast_expr list"
 
@@ -29,7 +36,7 @@ fun interp_expr :: "law_env \<Rightarrow> ast_expr \<Rightarrow> expr" where
   "interp_expr _ (AEReal r) = EReal (of_rat r)"
 | "interp_expr _ (AEVar x) = EVar x"
 | "interp_expr L (AEDist k) = EDist (L k)"
-| "interp_expr L (ADistIndep e) = EDistIndep (interp_expr L e)"
+| "interp_expr L (AEDistIndep e) = EDistIndep (interp_expr L e)"
 | "interp_expr L (AEOp bop e1 e2) = EOp bop (interp_expr L e1) (interp_expr L e2)"
 | "interp_expr L (AEVec es) = EVec (map (interp_expr L) es)"
 
@@ -38,12 +45,12 @@ fun interp_stmt :: "law_env \<Rightarrow> ast_stmt \<Rightarrow> stmt" where
 | "interp_stmt L (ASUpdate x bop e) = SUpdate x bop (interp_expr L e)"
 | "interp_stmt L (ASExpr e) = SExpr (interp_expr L e)"
 
-fun interp_prog_list :: "law_env \<Rightarrow> ast_stmt list \<Rightarrow> ast_expr \<Rightarrow> prog" where
-  "interp_prog_list L [] e = PReturn (interp_expr L e)"
-| "interp_prog_list L (s # ss) e = PSeq (interp_stmt L s) (interp_prog_list L ss e)"
+fun interp_ast_stmts :: "law_env \<Rightarrow> ast_stmt list \<Rightarrow> ast_expr \<Rightarrow> prog" where
+  "interp_ast_stmts L [] e = PReturn (interp_expr L e)"
+| "interp_ast_stmts L (s # ss) e = PSeq (interp_stmt L s) (interp_ast_stmts L ss e)"
 
 definition interp_prog :: "law_env \<Rightarrow> ast_prog \<Rightarrow> prog" where
-  "interp_prog L p = (case p of AProg ss e \<Rightarrow> interp_prog_list L ss e)"
+  "interp_prog L p = (case p of AProg ss e \<Rightarrow> interp_ast_stmts L ss e)"
 
 section \<open>Value-Dist IR (Pre- and Post-mem2reg)\<close>
 
@@ -83,11 +90,14 @@ fun lookup_scalars :: "ssa_env \<Rightarrow> ssa list \<Rightarrow> scalar_val l
        Some (VScalar a) \<Rightarrow> map_option (\<lambda>as. a # as) (lookup_scalars ssa xs)
      | _ \<Rightarrow> None)"
 
+definition fresh_ssa :: "(ssa \<Rightarrow> 'a option) \<Rightarrow> (ssa \<Rightarrow> 'b option) \<Rightarrow> ssa \<Rightarrow> bool" where
+  "fresh_ssa ssa slots x \<longleftrightarrow> x \<notin> dom ssa \<and> x \<notin> dom slots"
+
 definition denote_ir_op :: "law_env \<Rightarrow> ir_state \<Rightarrow> ir_op \<Rightarrow> ir_state option" where
   "denote_ir_op L st op = (let (ssa, slots, \<Sigma>) = st in
     case op of
       IRAlloca slot \<tau> \<Rightarrow>
-        if slot \<notin> dom ssa \<and> slot \<notin> dom slots \<and> wf_ty \<tau>
+        if fresh_ssa ssa slots slot \<and> wf_ty \<tau>
         then Some (ssa, slots(slot \<mapsto> (\<tau>, None)), \<Sigma>)
         else None
     | IRStore v_ssa slot \<Rightarrow>
@@ -98,7 +108,7 @@ definition denote_ir_op :: "law_env \<Rightarrow> ir_state \<Rightarrow> ir_op \
              else None
          | _ \<Rightarrow> None)
     | IRLoad dst slot \<tau> \<Rightarrow>
-        if dst \<notin> dom ssa \<and> dst \<notin> dom slots
+        if fresh_ssa ssa slots dst
         then (case slots slot of
                 Some (\<tau>', Some v) \<Rightarrow>
                   if \<tau>' = \<tau> \<and> val_has_type \<Sigma> v \<tau>
@@ -107,16 +117,16 @@ definition denote_ir_op :: "law_env \<Rightarrow> ir_state \<Rightarrow> ir_op \
               | _ \<Rightarrow> None)
         else None
     | IRConst dst r \<Rightarrow>
-        if dst \<notin> dom ssa \<and> dst \<notin> dom slots
+        if fresh_ssa ssa slots dst
         then Some (ssa(dst \<mapsto> VScalar (SReal (Some (of_rat r)))), slots, \<Sigma>)
         else None
     | IRDist dst k \<Rightarrow>
-        if dst \<notin> dom ssa \<and> dst \<notin> dom slots \<and> is_real_law (L k)
+        if fresh_ssa ssa slots dst \<and> is_real_law (L k)
         then let s = fresh_inst \<Sigma> in
              Some (ssa(dst \<mapsto> VScalar (SRV (proj_inst s))), slots, \<Sigma>(s \<mapsto> embed_real_law (L k)))
         else None
     | IROp dst bop lhs rhs res_\<tau> \<Rightarrow>
-        if dst \<notin> dom ssa \<and> dst \<notin> dom slots
+        if fresh_ssa ssa slots dst
         then (case (ssa lhs, ssa rhs) of
                 (Some v1, Some v2) \<Rightarrow>
                   if \<not> (bop = Mul \<and> is_vec_val v1 \<and> is_vec_val v2)
@@ -130,7 +140,7 @@ definition denote_ir_op :: "law_env \<Rightarrow> ir_state \<Rightarrow> ir_op \
               | _ \<Rightarrow> None)
         else None
     | IRDot dst lhs rhs res_\<tau> \<Rightarrow>
-        if dst \<notin> dom ssa \<and> dst \<notin> dom slots
+        if fresh_ssa ssa slots dst
         then (case (ssa lhs, ssa rhs) of
                 (Some (VVec xs), Some (VVec ys)) \<Rightarrow>
                   (case op_val (VVec xs) Mul (VVec ys) of
@@ -142,7 +152,7 @@ definition denote_ir_op :: "law_env \<Rightarrow> ir_state \<Rightarrow> ir_op \
               | _ \<Rightarrow> None)
         else None
     | IRVec dst elems res_\<tau> \<Rightarrow>
-        if dst \<notin> dom ssa \<and> dst \<notin> dom slots \<and> elems \<noteq> []
+        if fresh_ssa ssa slots dst \<and> elems \<noteq> []
         then (case lookup_scalars ssa elems of
                 Some as \<Rightarrow>
                   if val_has_type \<Sigma> (VVec as) res_\<tau>
@@ -151,7 +161,7 @@ definition denote_ir_op :: "law_env \<Rightarrow> ir_state \<Rightarrow> ir_op \
               | None \<Rightarrow> None)
         else None
     | IRExtract dst v_ssa idx res_\<tau> \<Rightarrow>
-        if dst \<notin> dom ssa \<and> dst \<notin> dom slots
+        if fresh_ssa ssa slots dst
         then (case ssa v_ssa of
                 Some (VVec vs) \<Rightarrow>
                   if idx < length vs \<and> val_has_type \<Sigma> (VScalar (vs ! idx)) res_\<tau>
@@ -160,7 +170,7 @@ definition denote_ir_op :: "law_env \<Rightarrow> ir_state \<Rightarrow> ir_op \
               | _ \<Rightarrow> None)
         else None
     | IRInstance dst src \<Rightarrow>
-        if dst \<notin> dom ssa \<and> dst \<notin> dom slots
+        if fresh_ssa ssa slots dst
         then (case ssa src of
                 Some (VScalar a) \<Rightarrow>
                   if scalar_has_type \<Sigma> a TDist
@@ -189,34 +199,7 @@ definition denote_ir :: "law_env \<Rightarrow> ir_prog \<Rightarrow> real_err me
               else None
           | _ \<Rightarrow> None)))"
 
-inductive eval_ir :: "law_env \<Rightarrow> ir_prog \<Rightarrow> real_err measure \<Rightarrow> bool" where
-  Eval_IR: "denote_ir L ir = Some \<mu> \<Longrightarrow> eval_ir L ir \<mu>"
-
-lemma eval_ir_iff_denote_ir:
-  "eval_ir L ir \<mu> \<longleftrightarrow> denote_ir L ir = Some \<mu>"
-  by (auto intro: Eval_IR elim: eval_ir.cases)
-
-section \<open>IR Well-Formedness and Monotonicity Helpers\<close>
-
-lemma scalar_has_type_ext:
-  assumes "scalar_has_type \<Sigma> a \<alpha>" "\<Sigma> \<sqsubseteq> \<Sigma>'"
-  shows "scalar_has_type \<Sigma>' a \<alpha>"
-  using assms table_ext_dom[OF assms(2)]
-  by (cases a; cases \<alpha>) (auto intro: F1_enlarge_rv)
-
-lemma val_has_type_ext:
-  assumes "val_has_type \<Sigma> v \<tau>" "\<Sigma> \<sqsubseteq> \<Sigma>'"
-  shows "val_has_type \<Sigma>' v \<tau>"
-  using assms
-proof (cases v; cases \<tau>)
-  case (VVec vs)
-  case (TVec \<alpha>s)
-  with assms VVec have "vs \<noteq> []" and all: "list_all2 (scalar_has_type \<Sigma>) vs \<alpha>s" by simp_all
-  from all scalar_has_type_ext[OF _ assms(2)]
-  have "list_all2 (scalar_has_type \<Sigma>') vs \<alpha>s"
-    by (auto simp: list_all2_conv_all_nth)
-  with VVec TVec \<open>vs \<noteq> []\<close> show ?thesis by simp
-qed (auto intro: scalar_has_type_ext)
+section \<open>Empty-State Well-Formedness Helpers\<close>
 
 lemma wf_table_empty[simp]: "wf_table Map.empty"
   unfolding wf_table_def by simp

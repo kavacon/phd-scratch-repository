@@ -36,7 +36,7 @@ sum            ::= product (("+" | "-") product)*
 product        ::= atom (("*" | "/") atom)*
 atom           ::= number                                           -> AEReal
                  | range                                            -> AEDist "<start>..<stop>"
-                 | "<" expr ">"                                     -> ADistIndep expr
+                 | "<" expr ">"                                     -> AEDistIndep expr
                  | "[" expr ("," expr)* "]"                         -> AEVec (non-empty)
                  | ident                                            -> AEVar
                  | "(" expr ")"
@@ -47,7 +47,7 @@ number         ::= ["-"] literal
   - `ident`: `[a-zA-Z_][a-zA-Z0-9_]*`, excluding reserved keyword `return` (`dist` is an ordinary identifier).
   - `number`: optional `-` immediately followed by standard decimal/scientific literal (`0`, `42`, `1.5`, `.5`, `1.`, `1e-3`, `2.5E+2`, `-3.25`, etc.), converted directly in Isabelle via `parse_num_lit` to exact `Rat.Fract` without IEEE-754 float conversion. General unary `-` on non-literals (`-a`, `-(1 + 2)`, `-[1, 2]`) is rejected to match `Syntax.thy` directly (write `0 - a` or `-1 * v` instead).
   - `range`: `<int> ".." <int>` with optional whitespace around `..` (higher lexer priority than numeric literals/`-` so `0..4` does not lex as `0.` and `-2..3` lexes cleanly), requiring `start < stop`; invalid ranges such as `3..3`, `4..0`, or non-integer bounds `0..1.5` fail parsing. Maps to `AEDist "<start>..<stop>"` (`TScalar TDist`).
-  - `<expr>`: unconditionally parses as `ADistIndep expr`, type-checked under `T_Dist_Indep` (`expr` must have type `TScalar TDist`, returning `TScalar TDist`). Wrapping arithmetic `sum` inside `<...>` keeps future `S2` `<`/`>` comparisons (`a < b`, `<a> > 2`, `a < <b>`) unambiguous LL(1) as long as `<<`/`>>` bitshifts are not introduced.
+  - `<expr>`: unconditionally parses as `AEDistIndep expr`, type-checked under `T_Dist_Indep` (`expr` must have type `TScalar TDist`, returning `TScalar TDist`). Wrapping arithmetic `sum` inside `<...>` keeps future `S2` `<`/`>` comparisons (`a < b`, `<a> > 2`, `a < <b>`) unambiguous LL(1) as long as `<<`/`>>` bitshifts are not introduced.
   - Operator precedence: `*`, `/` (left-assoc) > `+`, `-` (left-assoc).
   - Whitespace (` `, `\t`, `\n`, `\r`) and `//` line comments are ignored.
   - **Reject anything outside `Syntax.thy` / `SourceSyntax.thy`** (no unary `-expr`, `if`, `for`, `while`, `function`, `?=`, `~=`, comparisons, booleans, or empty vectors `[]`).
@@ -57,7 +57,7 @@ number         ::= ["-"] literal
 
 - `x = e;` (`ASAssign` — uniform correlation):
   - Evaluate `e` and store to `x`'s `memref.alloca` slot **without** emitting `vdist.instance` (`S_Assign`), whether `e` is a bare variable, `0..4`, `<e'>`, a computed expression, or a vector. If `x` changes type on reassignment, a fresh `memref.alloca` slot is allocated.
-- `<e>` (`ADistIndep` — explicit re-preparation):
+- `<e>` (`AEDistIndep` — explicit re-preparation):
   - Evaluate `e` (type `!vdist.dist<!vdist.real>`) and emit `vdist.instance` (`E_Dist_Indep`).
 - `x += e;` / `x -= e;` / `x *= e;` / `x /= e;` (`ASUpdate`):
   - Load `x`, compute `op` (`*=` and `/=` require scalar `rhs`), store back to `x` — **no `vdist.instance`** (`S_Update`).

@@ -1308,14 +1308,6 @@ definition denote_prog_obs ::
   "denote_prog_obs p ob =
      (if wf_obs ob then denote_p (fst (pick_state ob)) (snd (pick_state ob)) p else None)"
 
-abbreviation denote_s_sharp ::
-  "stmt \<Rightarrow> state_shape \<times> (pos \<Rightarrow> real_err) measure \<Rightarrow> (state_shape \<times> (pos \<Rightarrow> real_err) measure) option" where
-  "denote_s_sharp \<equiv> denote_stmt_obs"
-
-abbreviation denote_p_sharp ::
-  "prog \<Rightarrow> state_shape \<times> (pos \<Rightarrow> real_err) measure \<Rightarrow> real_err measure option" where
-  "denote_p_sharp \<equiv> denote_prog_obs"
-
 lemma A5_lifted_denote_s:
   assumes wf: "wf_state \<eta> \<Sigma>"
   shows "denote_stmt_obs s (obs (\<eta>, \<Sigma>)) = map_option obs (denote_s \<eta> \<Sigma> s)"

@@ -482,7 +482,7 @@ fun toks_of_expr :: "nat \<Rightarrow> ast_expr \<Rightarrow> src_tok list" wher
 | "toks_of_expr _ (AEVar x) = [TIdent x]"
 | "toks_of_expr _ (AEDist k) =
     (case lex_range k of RangeOk tok [] \<Rightarrow> [tok] | _ \<Rightarrow> [])"
-| "toks_of_expr _ (ADistIndep e) = [TLAngle] @ toks_of_expr 0 e @ [TRAngle]"
+| "toks_of_expr _ (AEDistIndep e) = [TLAngle] @ toks_of_expr 0 e @ [TRAngle]"
 | "toks_of_expr p (AEOp bop e1 e2) =
     (let (op_prec, r_prec) = (case bop of Add \<Rightarrow> (0, 1) | Sub \<Rightarrow> (0, 1) | Mul \<Rightarrow> (1, 2) | Div \<Rightarrow> (1, 2));
          op_tok = (case bop of Add \<Rightarrow> TPlus | Sub \<Rightarrow> TMinus | Mul \<Rightarrow> TMul | Div \<Rightarrow> TDiv);
@@ -538,7 +538,7 @@ next
   from print_int_head_props[of a] ab show ?case
     by (simp_all add: hd_append)
 next
-  case (ADistIndep e)
+  case (AEDistIndep e)
   show ?case
     by (simp_all add: is_ws_char_def tab_ch_def nl_ch_def cr_ch_def of_char_eq_iff[where 'a=nat, symmetric] of_char_of)
 next
@@ -653,8 +653,8 @@ next
   from lex_src_step[OF sk _ ab(4)] ab(3) kne
   show ?case by (cases k) simp_all
 next
-  case (ADistIndep e)
-  from ADistIndep.prems(1) have we: "wf_ast_expr e" by simp
+  case (AEDistIndep e)
+  from AEDistIndep.prems(1) have we: "wf_ast_expr e" by simp
   have ok_ra: "safe_token_boundary (CHR ''>'' # rest)" by (rule safe_token_boundary_char) simp
   have la_in_punct: "CHR ''<'' \<in> set ''()[],;<>''" by simp
   have st1: "lex_src (''<'' @ print_expr_prec 0 e @ ''>'' @ rest) =
@@ -665,7 +665,7 @@ next
   have st3: "lex_src (''>'' @ rest) = map_option (Cons TRAngle) (lex_src rest)"
     using lex_src_step[OF lex_one_char_punct(2)[OF ra_in_punct] _ lex_one_char_punct(1)[OF ra_in_punct]]
     by simp
-  from ADistIndep.IH[OF we ok_ra] st1 st3
+  from AEDistIndep.IH[OF we ok_ra] st1 st3
   show ?case by (auto simp: option.map_comp o_def)
 next
   case (AEOp bop e1 e2)

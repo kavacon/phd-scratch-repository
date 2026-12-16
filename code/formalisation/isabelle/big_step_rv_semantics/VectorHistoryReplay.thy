@@ -251,8 +251,6 @@ next
   qed
 qed
 
-lemmas history_replay_vec_obs_equiv_gen = replay_vec_obs_equiv_gen
-
 lemma replay_vec_obs_equiv_by_law:
   assumes ne: "cs \<noteq> []" and wf: "wf_state \<eta> \<Sigma>"
     and wf': "wf_table \<Sigma>'" and ext: "\<Sigma> \<sqsubseteq> \<Sigma>'"
@@ -280,8 +278,6 @@ proof -
   from replay_vec_obs_equiv_gen[OF ne wf0 wf0 eq0 wf' ext len1 len2 ok_cs ok_cs' disj rep nm0]
   show ?thesis unfolding upd1 upd2 .
 qed
-
-lemmas history_replay_vec_obs_equiv = replay_vec_obs_equiv_by_law
 
 lemma replay_vec_obs_equiv:
   assumes ne: "cs \<noteq> []" and wf: "wf_state \<eta> \<Sigma>"
@@ -344,8 +340,6 @@ proof -
   show ?thesis .
 qed
 
-lemmas history_replay_vec = replay_vec_obs_equiv
-
 theorem replay_vec_prog_equiv:
   assumes ne: "cs \<noteq> []" and wf: "wf_state \<eta> \<Sigma>"
     and wf': "wf_table \<Sigma>'" and ext: "\<Sigma> \<sqsubseteq> \<Sigma>'"
@@ -374,7 +368,5 @@ proof -
              eval_p (\<eta>(x \<mapsto> VVec cs_rep)) \<Sigma>'' p \<mu>"
     using A1_adequacy_p by simp
 qed
-
-lemmas history_replay_vec_prog_equiv = replay_vec_prog_equiv
 
 end

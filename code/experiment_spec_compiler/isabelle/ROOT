@@ -2,6 +2,10 @@ session Spec_Compiler_Validator = Big_Step_RV_Semantics +
   options [document = false]
   theories
     DistIR
+    SymTerm
+    SymEvalAST
+    SymEvalIR
+    SymMatch
     Validator
     SyntaxCommon
     SourceSyntax

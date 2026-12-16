@@ -76,7 +76,7 @@ lemma parse_fuel_Suc_unfold:
                (if a < b then Some (ParsedExpr (AEDist (print_int a @ ''..'' @ print_int b)) ts') else None)
            | TLAngle # ts' \<Rightarrow>
                (case parse_fuel n ParseSum ts' of
-                  Some (ParsedExpr e (TRAngle # ts'')) \<Rightarrow> Some (ParsedExpr (ADistIndep e) ts'')
+                  Some (ParsedExpr e (TRAngle # ts'')) \<Rightarrow> Some (ParsedExpr (AEDistIndep e) ts'')
                 | _ \<Rightarrow> None)
            | TLBrack # ts' \<Rightarrow>
                (case parse_fuel n ParseSum ts' of
@@ -190,7 +190,7 @@ lemma parse_atom_TRange[simp]:
 lemma parse_atom_TLAngle[simp]:
   "parse_atom_fuel (Suc n) (TLAngle # ts'') =
      (case parse_sum_fuel n ts'' of
-        Some (e, TRAngle # ts''') \<Rightarrow> Some (ADistIndep e, ts''')
+        Some (e, TRAngle # ts''') \<Rightarrow> Some (AEDistIndep e, ts''')
       | _ \<Rightarrow> None)"
 proof (cases "parse_fuel n ParseSum ts''")
   case None
@@ -513,27 +513,27 @@ next
   from lift_atom_to_prod[OF atom_ok] lift_prod_to_sum[OF AEDist.prems] atom_ok
   show ?case by simp
 next
-  case (ADistIndep e)
-  from ADistIndep.prems have we: "wf_ast_expr e" by simp
-  from ADistIndep.IH[OF we] have ih_sum:
+  case (AEDistIndep e)
+  from AEDistIndep.prems have we: "wf_ast_expr e" by simp
+  from AEDistIndep.IH[OF we] have ih_sum:
     "\<forall>n rest. n \<ge> 4 * length (toks_of_expr 0 e) + 3 \<longrightarrow>
        (rest = [] \<or> (hd rest \<noteq> TMul \<and> hd rest \<noteq> TDiv)) \<longrightarrow>
        parse_sum_fuel n (toks_of_expr 0 e @ rest) =
          parse_sum_tail_fuel (n - sum_ops e - 1) e rest" by blast
-  have atom_ok: "\<forall>n rest. n \<ge> 4 * length (toks_of_expr 2 (ADistIndep e)) + 1 \<longrightarrow>
-                   parse_atom_fuel n (toks_of_expr 2 (ADistIndep e) @ rest) = Some (ADistIndep e, rest)"
+  have atom_ok: "\<forall>n rest. n \<ge> 4 * length (toks_of_expr 2 (AEDistIndep e)) + 1 \<longrightarrow>
+                   parse_atom_fuel n (toks_of_expr 2 (AEDistIndep e) @ rest) = Some (AEDistIndep e, rest)"
   proof (intro allI impI)
     fix n :: nat and rest :: "src_tok list"
-    assume fuel_n: "n \<ge> 4 * length (toks_of_expr 2 (ADistIndep e)) + 1"
+    assume fuel_n: "n \<ge> 4 * length (toks_of_expr 2 (AEDistIndep e)) + 1"
     then obtain n' where n_suc: "n = Suc n'" by (cases n) auto
     have fuel_inner: "n' \<ge> 4 * length (toks_of_expr 0 e) + 3" using fuel_n n_suc by simp
     from sum_ops_len[OF we] fuel_n n_suc have "n' - sum_ops e - 1 \<ge> 1" by simp
     then obtain m where m_suc: "n' - sum_ops e - 1 = Suc m" by (cases "n' - sum_ops e - 1") auto
     from ih_sum[rule_format, OF fuel_inner, of "TRAngle # rest"] m_suc n_suc
-    show "parse_atom_fuel n (toks_of_expr 2 (ADistIndep e) @ rest) = Some (ADistIndep e, rest)"
+    show "parse_atom_fuel n (toks_of_expr 2 (AEDistIndep e) @ rest) = Some (AEDistIndep e, rest)"
       by simp
   qed
-  from lift_atom_to_prod[OF atom_ok] lift_prod_to_sum[OF ADistIndep.prems] atom_ok
+  from lift_atom_to_prod[OF atom_ok] lift_prod_to_sum[OF AEDistIndep.prems] atom_ok
   show ?case by simp
 next
   case (AEVec es)

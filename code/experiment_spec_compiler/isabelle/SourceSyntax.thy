@@ -485,7 +485,7 @@ function parse_fuel :: "nat \<Rightarrow> expr_parse_mode \<Rightarrow> src_tok 
                   (if a < b then Some (ParsedExpr (AEDist (print_int a @ ''..'' @ print_int b)) ts') else None)
               | TLAngle # ts' \<Rightarrow>
                   (case parse_fuel k ParseSum ts' of
-                     Some (ParsedExpr e (TRAngle # ts'')) \<Rightarrow> Some (ParsedExpr (ADistIndep e) ts'')
+                     Some (ParsedExpr e (TRAngle # ts'')) \<Rightarrow> Some (ParsedExpr (AEDistIndep e) ts'')
                    | _ \<Rightarrow> None)
               | TLBrack # ts' \<Rightarrow>
                   (case parse_fuel k ParseSum ts' of
@@ -774,7 +774,7 @@ fun wf_ast_expr :: "ast_expr \<Rightarrow> bool" where
   "wf_ast_expr (AEReal r) = is_decimal_rat r"
 | "wf_ast_expr (AEVar x) = is_valid_ident x"
 | "wf_ast_expr (AEDist k) = is_valid_range_str k"
-| "wf_ast_expr (ADistIndep e) = wf_ast_expr e"
+| "wf_ast_expr (AEDistIndep e) = wf_ast_expr e"
 | "wf_ast_expr (AEOp _ e1 e2) = (wf_ast_expr e1 \<and> wf_ast_expr e2)"
 | "wf_ast_expr (AEVec es) = (es \<noteq> [] \<and> list_all wf_ast_expr es)"
 
@@ -796,7 +796,7 @@ fun print_expr_prec :: "nat \<Rightarrow> ast_expr \<Rightarrow> string" where
   "print_expr_prec _ (AEReal r) = print_src_decimal r"
 | "print_expr_prec _ (AEVar x) = x"
 | "print_expr_prec _ (AEDist k) = k"
-| "print_expr_prec _ (ADistIndep e) = ''<'' @ print_expr_prec 0 e @ ''>''"
+| "print_expr_prec _ (AEDistIndep e) = ''<'' @ print_expr_prec 0 e @ ''>''"
 | "print_expr_prec p (AEOp bop e1 e2) =
     (let (op_prec, r_prec) = (case bop of Add \<Rightarrow> (0, 1) | Sub \<Rightarrow> (0, 1) | Mul \<Rightarrow> (1, 2) | Div \<Rightarrow> (1, 2));
          body = print_expr_prec op_prec e1 @ print_binop bop @ print_expr_prec r_prec e2

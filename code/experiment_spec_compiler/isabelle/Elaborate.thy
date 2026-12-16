@@ -70,7 +70,7 @@ and elab_emit_vec_elems ::
 | "elab_emit_expr (AEDist law) st =
      (let (ssa, st1) = elab_fresh st in
       Inr (ssa, TScalar TDist, elab_emit (IRDist ssa law) st1))"
-| "elab_emit_expr (ADistIndep e) st =
+| "elab_emit_expr (AEDistIndep e) st =
      bind_res (elab_emit_expr e st) (\<lambda>(val, val_ty, st1).
        if val_ty \<noteq> TScalar TDist then
          Inl (''<...> re-preparation requires !vdist.dist<!vdist.real>, got '' @

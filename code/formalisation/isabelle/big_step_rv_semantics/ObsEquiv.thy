@@ -40,12 +40,6 @@ fun shape_val :: "val \<Rightarrow> val_shape" where
 definition shape_env :: "val_env \<Rightarrow> state_shape" where
   "shape_env \<eta> x = map_option shape_val (\<eta> x)"
 
-\<comment> \<open>Temporary alias for downstream Validator.thy until Wave C.\<close>
-abbreviation sh :: "val_env \<Rightarrow> state_shape" where
-  "sh \<equiv> shape_env"
-
-lemmas sh_def = shape_env_def
-
 fun val_rv_pos :: "val \<Rightarrow> nat set" where
   "val_rv_pos (VScalar (SReal _)) = {}"
 | "val_rv_pos (VScalar (SRV _)) = {0}"
@@ -171,8 +165,6 @@ proof (intro set_eqI)
     by (cases "\<eta>1 x"; cases "\<eta>2 x") (simp_all add: shape_env_def dom_def)
 qed
 
-lemmas sh_eq_dom = shape_env_eq_dom
-
 lemma shape_env_eq_rv_pos:
   assumes "shape_env \<eta>1 = shape_env \<eta>2"
   shows "rv_pos \<eta>1 = rv_pos \<eta>2"
@@ -186,8 +178,6 @@ proof -
   moreover from shape_env_eq_dom[OF assms] have "dom \<eta>1 = dom \<eta>2" .
   ultimately show ?thesis unfolding rv_pos_def by blast
 qed
-
-lemmas sh_eq_rv_pos = shape_env_eq_rv_pos
 
 lemma rv_pos_remove: "rv_pos (\<eta>(x := None)) = {q \<in> rv_pos \<eta>. fst q \<noteq> x}"
   unfolding rv_pos_def by (auto split: if_splits)
@@ -378,8 +368,6 @@ proof -
   ultimately show ?thesis using sh' by (simp add: obs_equiv_def obs_def)
 qed
 
-lemmas A2_forgetting = obs_equiv_forgetting
-
 lemma obs_equiv_forget_fresh:
   assumes wf1: "wf_state (\<eta>1(\<zeta> \<mapsto> u1)) \<Sigma>1"
     and wf2: "wf_state (\<eta>2(\<zeta> \<mapsto> u2)) \<Sigma>2"
@@ -479,8 +467,6 @@ proof -
   then show ?thesis using wf_state_upd[OF wf] by blast
 qed
 
-lemmas A2_computing_wf = obs_equiv_computing_wf
-
 lemma obs_equiv_computing:
   assumes "wf_state \<eta>1 \<Sigma>1" "wf_state \<eta>2 \<Sigma>2" "(\<eta>1, \<Sigma>1) \<approx> (\<eta>2, \<Sigma>2)"
     "\<zeta> \<notin> dom \<eta>1" "shape_val v1 = shape_val v2" "v1 \<noteq> VVec []"
@@ -578,8 +564,6 @@ proof -
        law_eq sh'
   show ?thesis using wf1' wf2' by (simp add: obs_equiv_def obs_def)
 qed
-
-lemmas A2_computing = obs_equiv_computing
 
 definition combine_pos ::
   "vname \<Rightarrow> pos set \<Rightarrow> (pos \<Rightarrow> real_err) \<times> (nat \<Rightarrow> real_err) \<Rightarrow> pos \<Rightarrow> real_err" where
@@ -785,8 +769,6 @@ proof -
   show ?thesis by (simp add: obs_equiv_def obs_def)
 qed
 
-lemmas A2_new_instances = obs_equiv_new_instances
-
 lemma obs_equiv_replace_var:
   assumes wf1: "wf_state \<eta>1 \<Sigma>1" and wf2: "wf_state \<eta>2 \<Sigma>2"
     and eq: "(\<eta>1(\<zeta> \<mapsto> v1), \<Sigma>1) \<approx> (\<eta>2(\<zeta> \<mapsto> v2), \<Sigma>2)"
@@ -835,8 +817,6 @@ proof -
   show ?thesis .
 qed
 
-lemmas A2_replace_var = obs_equiv_replace_var
-
 lemma obs_equiv_singleton_vec:
   assumes wf1: "wf_state \<eta>1 \<Sigma>1" and wf2: "wf_state \<eta>2 \<Sigma>2"
     and eq: "(\<eta>1, \<Sigma>1) \<approx> (\<eta>2, \<Sigma>2)"
@@ -869,8 +849,6 @@ proof -
   have shv: "shape_val (VVec [a1]) = shape_val (VVec [a2])" using sha by simp
   from obs_equiv_computing[OF wf1 wf2 eq nmem shv _ h_ok] show ?thesis by simp
 qed
-
-lemmas A2_singleton_vec = obs_equiv_singleton_vec
 
 lemma obs_equiv_cons_vec:
   assumes wf1: "wf_state \<eta>1 \<Sigma>1" and wf2: "wf_state \<eta>2 \<Sigma>2"
@@ -929,8 +907,6 @@ proof -
   qed
   from obs_equiv_computing[OF wf1 wf2 eq nmem shv _ h_ok] show ?thesis by simp
 qed
-
-lemmas A2_cons_vec = obs_equiv_cons_vec
 
 lemma obs_equiv_extract_vec:
   assumes wf1: "wf_state \<eta>1 \<Sigma>1" and wf2: "wf_state \<eta>2 \<Sigma>2"
