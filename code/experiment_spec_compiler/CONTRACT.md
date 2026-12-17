@@ -8,10 +8,12 @@ This document specifies the architecture, TCB, and interfaces for `experiment_sp
 
 - **In scope (Stages 0–4):** Surface grammar of `Syntax.thy` (`SourceSyntax.thy`), `Value-dist` (`vdist`) generic MLIR dialect (`MLIRSyntax.thy`), Isabelle computational elaborator (`Elaborate.thy`), zero-rewrite pass spine (`mem2reg`, `sccp`, `cse`, `canonicalize`, `resolve-vdist-instances`), compositional Isabelle validator (`Validator.thy` + `Export.thy` + Poly/ML CLI `spec-validator`), and Stage 3/4 proven algebraic rewrites (`x ± 0`, `(x ± c1) ± c2`, `x * 1`, `1 * x`, `x / 1`, `(x * c1) * c2`, and `Commutative` `vdist.add`/`vdist.mul` matching). See [AGENTS.md](AGENTS.md) for local coding and verification standards.
 - **Hard-stopped (Stretch Goals S1–S4 — DO NOT IMPLEMENT):**
-  - `S1`: Small-step continuation machine (`M1–M5`).
-  - `S2`: Booleans, comparisons, conditionals (`scf.if`), structured loops (`scf.for`/`scf.while`), or recursion.
-  - `S3`: Linear register lowering, bitwidth narrowing (`i32`), `in-place-updates` consumption checks, ancilla `release`, or MQT `qc` circuit lowering.
-  - `S4`: Universal (`∀p`) elaboration / replay compiler proofs (`2A+`/`2C`).
+  - `S1`: Small-step continuation machine (`M1–M7`) over the straight-line Model B grammar (optional / decoupled).
+  - `S2`: Finite-width bitwidth refinement, linear register lowering, `in-place` / copy-to-move consumption checks, and reversibility-checked `release` / clean-`|0⟩` ancilla uncomputation.
+  - `S3`: Universal (`∀p`) elaboration / replay compiler proofs (`2A+`) and Level 3 external text seam closure.
+  - `S4`: Initial straight-line circuit emission (`Circuit_0`), Isabelle proof/certification of probabilistic equivalence to Model B, and handoff of gate-level circuit rewrites (`Circuit_0 -> Circuit_opt`) to a formally verified circuit optimiser/verifier.
+- **Out of scope (absent from formal Model B `Syntax.thy`; split to separate experiment):**
+  - Booleans, comparisons, conditionals (`scf.if` / `vdist.select`), loops of any kind (`scf.for`, `scf.while`), or recursion.
 - **Zero bias leakage from `experiment_existing_ir`:**
   - Never import from `experiment_existing_ir` (`code/helper/tests/test_layering.py` enforces this).
   - Never introduce `i32` / fixed-width integer lock-in, rank-0 `memref<!dist>` reference cells, `dist.is_single`, `DROP` assertions, or `add_assign` consumption checks.
@@ -47,7 +49,7 @@ number         ::= ["-"] literal
   - `ident`: `[a-zA-Z_][a-zA-Z0-9_]*`, excluding reserved keyword `return` (`dist` is an ordinary identifier).
   - `number`: optional `-` immediately followed by standard decimal/scientific literal (`0`, `42`, `1.5`, `.5`, `1.`, `1e-3`, `2.5E+2`, `-3.25`, etc.), converted directly in Isabelle via `parse_num_lit` to exact `Rat.Fract` without IEEE-754 float conversion. General unary `-` on non-literals (`-a`, `-(1 + 2)`, `-[1, 2]`) is rejected to match `Syntax.thy` directly (write `0 - a` or `-1 * v` instead).
   - `range`: `<int> ".." <int>` with optional whitespace around `..` (higher lexer priority than numeric literals/`-` so `0..4` does not lex as `0.` and `-2..3` lexes cleanly), requiring `start < stop`; invalid ranges such as `3..3`, `4..0`, or non-integer bounds `0..1.5` fail parsing. Maps to `AEDist "<start>..<stop>"` (`TScalar TDist`).
-  - `<expr>`: unconditionally parses as `AEDistIndep expr`, type-checked under `T_Dist_Indep` (`expr` must have type `TScalar TDist`, returning `TScalar TDist`). Wrapping arithmetic `sum` inside `<...>` keeps future `S2` `<`/`>` comparisons (`a < b`, `<a> > 2`, `a < <b>`) unambiguous LL(1) as long as `<<`/`>>` bitshifts are not introduced.
+  - `<expr>`: unconditionally parses as `AEDistIndep expr`, type-checked under `T_Dist_Indep` (`expr` must have type `TScalar TDist`, returning `TScalar TDist`). Wrapping arithmetic `sum` inside `<...>` keeps future extended-language `<`/`>` comparisons (`a < b`, `<a> > 2`, `a < <b>`) unambiguous LL(1) as long as `<<`/`>>` bitshifts are not introduced.
   - Operator precedence: `*`, `/` (left-assoc) > `+`, `-` (left-assoc).
   - Whitespace (` `, `\t`, `\n`, `\r`) and `//` line comments are ignored.
   - **Reject anything outside `Syntax.thy` / `SourceSyntax.thy`** (no unary `-expr`, `if`, `for`, `while`, `function`, `?=`, `~=`, comparisons, booleans, or empty vectors `[]`).
@@ -178,4 +180,4 @@ Plus `"memref.alloca"() <{operandSegmentSizes = array<i32: 0, 0>}> : () -> memre
 2. `(1 / a) - (1 / a) -> 0` seeded in `MLIR_post`.
 
 ### Extension Hooks Documented (Not Implemented — Hard Stop Gate)
-- `S1` (small-step `M1–M5`), `S2` (conditionals/loops), `S3` (circuit lowering), `S4` (universal `2A+` elaboration proof) remain **unimplemented**.
+- `S1` (optional small-step `M1–M7` on straight-line spec), `S2` (finite-width refinement, linear registers & reversibility-checked `release`), `S3` (universal `2A+` elaboration/replay proofs & Level 3 seam), and `S4` (initial `Circuit_0` emission, probabilistic equivalence to Model B & formally verified circuit-rewrite handoff) remain **unimplemented**. Booleans, comparisons, conditionals, and loops of any kind are outside the formal Model B spec and split out to a separate extended-language experiment.

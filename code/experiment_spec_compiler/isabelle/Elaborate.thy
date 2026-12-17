@@ -7,7 +7,7 @@ section \<open>Untrusted Executable AST-to-MLIR_pre Elaborator\<close>
 text \<open>
   Computational port of the surface-AST elaborator (\<open>_Builder\<close>) to pure
   Isabelle/HOL. Every run is certified independently by \<open>Validator.check_prog_eq_result\<close>;
-  universal compiler correctness belongs to Stretch Goal \<open>S4\<close> and is intentionally absent.
+  universal compiler correctness belongs to Stretch Goal \<open>S3\<close> and is intentionally absent.
 \<close>
 
 definition bind_res :: "'e + 'a \<Rightarrow> ('a \<Rightarrow> 'e + 'b) \<Rightarrow> 'e + 'b" where
