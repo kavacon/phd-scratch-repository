@@ -15,16 +15,16 @@ The thesis is structured as follows.
     Presents the first systematic review of quantum programming languages using a formal taxonomy and evaluation rubric.
     Introduces and operationalises quantum bias and establishes the evidential basis for the quantum-implicit tier as an unoccupied position in the design space.
 
-    \item \textbf{Chapter~\ref{ch:pub_language_design} Language Specification:}
+    \item \textbf{Chapter~\ref{ch:pub_language_design} Language and Formal Foundations:}
     Defines the syntax, operational semantics and type system of a quantum-implicit programming language.
-    Demonstrates that representative quantum algorithms can be expressed without quantum-mechanical vocabulary.
+    Establishes type safety for the core language and demonstrates that representative quantum algorithms can be expressed without quantum-mechanical vocabulary.
 
-    \item \textbf{Chapter~\ref{ch:pub_formal_theory} Type System and Formal Theory:}
-    Proves type safety (progress and preservation) for the core language and semantic preservation for the compilation pipeline, establishing that the compiler faithfully preserves the meaning of source programs.
+    \item \textbf{Chapter~\ref{ch:pub_compilation} Compiler Architecture and Correctness:}
+    Presents the source-to-circuit compiler architecture and establishes semantic preservation for the compilation pipeline.
+    Evaluates compilation and validation cost and demonstrates execution of representative programs.
 
-    \item \textbf{Chapter~\ref{ch:pub_compilation} Compiler:}
-    Presents a compiler from the quantum-implicit language to gate-based quantum hardware and demonstrates end-to-end executability on NISQ hardware.
-    This provides the practical existence proof that the quantum-implicit tier is operationally realisable.
+    \item \textbf{Chapter~\ref{ch:pub_cost_modelling} Cost Modelling and Optimisation:}
+    Investigates methods for modelling or improving quantum resource costs while preserving program meaning.
 
     \item \textbf{Chapter~\ref{ch:results_evaluation} Results and Evaluation:}
     Consolidates the artefact contributions against the evaluation criteria and answers the central research question.

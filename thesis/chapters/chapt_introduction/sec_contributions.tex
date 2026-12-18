@@ -15,14 +15,13 @@ Four incorporated publications deliver the artefact contributions:
     \item \textbf{Chapter~\ref{ch:pub_qpl_review} (quantum programming language systematic review):} the first systematic review of quantum programming languages using a novel abstraction-spectrum taxonomy and evaluation rubric.
     It establishes the state of the field, formally introduces and operationalises quantum bias and provides the evidential basis for the quantum-implicit tier as an unoccupied position in the design space.
 
-    \item \textbf{Chapter~\ref{ch:pub_language_design} (language specification):} a formal specification of a quantum-implicit programming language, including its syntax, operational semantics and type system.
-    It demonstrates that a quantum-implicit programming model can be precisely defined and that representative quantum algorithms can be expressed without quantum-mechanical vocabulary.
+    \item \textbf{Chapter~\ref{ch:pub_language_design} (language and formal foundations):} a formal specification of a quantum-implicit programming language, including its syntax, operational semantics and type system.
+    The chapter presents proofs of progress and preservation for the core language and demonstrates that representative quantum algorithms can be expressed without quantum-mechanical vocabulary.
 
-    \item \textbf{Chapter~\ref{ch:pub_formal_theory} (type system and formal theory):}formal proofs of type safety for the core language (progress and preservation) and semantic preservation for the compilation pipeline.
-    It establishes the internal correctness guarantees of the artefact.
+    \item \textbf{Chapter~\ref{ch:pub_compilation} (compiler architecture and correctness):} a compiler from the quantum-implicit language to gate-based quantum hardware.
+    The chapter presents the compiler architecture and a semantic preservation proof for the compilation pipeline, and evaluates compilation cost and end-to-end executability.
 
-    \item \textbf{Chapter~\ref{ch:pub_compilation} (compiler):} a compiler from the quantum-implicit language to gate-based quantum hardware.
-    It demonstrates end-to-end executability: programs written in the language can be compiled and run on current NISQ hardware.
+    \item \textbf{Cost modelling and optimisation:} methods for modelling or improving quantum resource costs while preserving program meaning.
 \end{itemize}
 
 This thesis establishes that the quantum-implicit tier is formally inhabitable and that at least one correct, compilable instantiation exists.

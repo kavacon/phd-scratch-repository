@@ -46,7 +46,7 @@ The QPL Silq~\cite{bichsel2020silq} illustrates the ceiling of this approach: au
 Circuit-level optimisation techniques such as ZX-calculus rewriting and VOQC are valuable at the compilation layer; they do not address the source-level abstraction gap this thesis targets.
 
 DSR evaluates artefacts against utility for the stated problem rather than against a standard of optimality~\cite{Hevner2004DesignScienceIS}.
-The formal proofs in Chapters~\ref{ch:pub_formal_theory} and~\ref{ch:pub_compilation} establish the internal correctness of the artefact's \textit{methods}: the type system and the compilation pipeline as processes.
+The formal proofs in Chapters~\ref{ch:pub_language_design} and~\ref{ch:pub_compilation} establish the internal correctness of the artefact's \textit{methods}: the type system and the compilation pipeline as processes.
 They do not independently establish the usability of the \textit{instantiation} or the validity of the \textit{constructs}, which are addressed separately through the evaluation criteria in Section~\ref{sec:methodology:evaluation}.
 
 
@@ -63,7 +63,7 @@ Table~\ref{tab:methodology:dsrm-mapping} maps each DSRM activity to the correspo
         \midrule
         Problem identification and motivation & Abstraction gap in quantum programming languages: quantum vocabulary is required by all existing languages; established via literature review and the QPL systematic review in Chapter~\ref{ch:pub_qpl_review}. \\
         Objectives of a solution              & A quantum-implicit language: programming language abstraction model,compilable to gate-based quantum hardware, accessible to programmers without quantum expertise.                                                \\
-        Design and development                & Language specification, formal theoretical basis and compilation framework in Chapters~\ref{ch:pub_language_design},~\ref{ch:pub_formal_theory}and~\ref{ch:pub_compilation}.                              \\
+        Design and development                & Language specification, formal theoretical basis and compilation framework in Chapters~\ref{ch:pub_language_design} and~\ref{ch:pub_compilation}.                              \\
         Demonstration                         & Proof-of-concept programs; compiler output on simulators and NISQ hardware in Chapter~\ref{ch:pub_compilation}.                                                                                                 \\
         Evaluation                            & Formal type-safety proof; compilation correctness for a core fragment; evaluation against the success criteria defined in Section~\ref{sec:methodology:evaluation}.                                                \\
         Communication                         & Four incorporated publications and this thesis.                                                                                                                                                                    \\
@@ -86,8 +86,8 @@ Table~\ref{tab:methodology:srq-mapping} shows the method, evidence and evaluatio
         \midrule
         CRQ: quantum-implicit language & DSR end-to-end; answered collectively across thesis& All artefact components& All six criteria \\
         SRQ1: Language design          & Formal language design                                                      & Language specification; formal syntax, semantics and type system& Criteria 5--6 \\
-        SRQ2: Type safety              & Formal proof (progress and preservation)                                    & Type-safety proof in Chapter~\ref{ch:pub_formal_theory}& Criterion 1 \\
-        SRQ3: Compilation correctness  & Formal semantic preservation argument; end-to-end compilation demonstration& Proofs in Chapter~\ref{ch:pub_formal_theory}; compiler output in Chapter~\ref{ch:pub_compilation}& Criteria 2--4 \\
+        SRQ2: Type safety              & Formal proof (progress and preservation)                                    & Type-safety proof in Chapter~\ref{ch:pub_language_design}& Criterion 1 \\
+        SRQ3: Compilation correctness  & Formal semantic preservation argument; end-to-end compilation demonstration & Proof and compiler output in Chapter~\ref{ch:pub_compilation}& Criteria 2--4 \\
         \bottomrule
     \end{tabular}
     \caption{Research question to method and evidence mapping; for full question
@@ -103,7 +103,7 @@ The DSRM framework makes explicit a research design that computing research typi
 \section{Artefact definition and scope}\label{sec:methodology:artefact}
 The artefact comprises three integrated components.
 The \textit{language specification} provides a formal definition of the syntax, semantics and type system; it constitutes the primary design contribution and is the subject of Chapter~\ref{ch:pub_language_design}.
-The \textit{formal theoretical basis} establishes type safety (progress and preservation) for the core language and semantic preservation for a defined core fragment of the compilation pipeline; this is developed in Chapter~\ref{ch:pub_formal_theory}.
+The \textit{formal theoretical basis} establishes type safety (progress and preservation) for the core language in Chapter~\ref{ch:pub_language_design} and semantic preservation for a defined core fragment of the compilation pipeline in Chapter~\ref{ch:pub_compilation}.
 The \textit{compilation framework} lowers programs in the source language to executable form on gate-based NISQ hardware; the compilation target is selected and justified in Chapter~\ref{ch:pub_compilation}.
 
 The thesis adopts a \textit{gate-based quantum computing} model: computation proceeds via discrete gate operations on qubits.
@@ -113,7 +113,7 @@ The artefact scope also excludes: hardware-specific scheduling and pulse-level c
 Several design assumptions govern the artefact definition.
 The gate-based execution model is assumed throughout; this boundary delimits the scope of all formal claims.
 The term \textit{compilable} is operationally defined: the thesis demonstrates compilation to a quantum assembly representation with a formal correctness argument for the core fragment only.
-The precise scope of that fragment and the proof technique employed are determined during the language formalisation phase and stated in Chapter~\ref{ch:pub_formal_theory}.
+The precise scope of that fragment and the proof technique employed are determined during the language formalisation phase and stated in Chapter~\ref{ch:pub_compilation}.
 The formal proofs establish the internal correctness of the artefact's \textit{methods}: the type system and compilation pipeline as processes.
 They do not, of themselves, establish the usability of the \textit{instantiation} or the validity of the \textit{constructs} against real-world programming tasks; these are addressed through the evaluation criteria in Section~\ref{sec:methodology:evaluation}.
 The specific compilation target is selected during the design phase based on fitness for purpose and reported in Chapter~\ref{ch:pub_compilation}.
@@ -168,4 +168,4 @@ Build instructions and compilation pipeline documentation are included to allow 
 Engineering evidence for compilability; a test suite of representative programs whose output is verified against a reference implementation is documented in Chapter~\ref{ch:pub_compilation}, together with the acceptance criteria that define what constitutes a passing run.
 The specific repository location and artefact licensing are reported in Chapter~\ref{ch:pub_compilation}; at the time of submission, the repository is publicly accessible.
 
-The formal proofs in Chapter~\ref{ch:pub_formal_theory} are presented in a self-contained form; proof verification does not depend on access to the compilation toolchain.
+The formal proofs in Chapters~\ref{ch:pub_language_design} and~\ref{ch:pub_compilation} are presented in a self-contained form; proof verification does not depend on access to the compilation toolchain.
