@@ -88,37 +88,42 @@ Top-level:
 
 ## Paper-as-chapter rule (for the included-publication chapters)
 
-For the included-publication chapters:
+For included-publication chapters:
 
 - Do NOT re-explain the paper in long thesis prose sections.
 - Keep the chapter wrapper limited to:
-    - a brief chapter overview (thesis-level positioning),
-    - publication metadata + contribution statement + linking commentary,
-    - the included publication content itself (via `content.tex`),
-    - a short transition paragraph (optional).
+    - `preface.tex`: a brief chapter overview and publication metadata,
+    - `contribution_statement.tex`: the authorship and contribution statement,
+    - the included publication content, imported directly via `content.tex`,
+    - `linking_commentary.tex`: a brief post-paper commentary and transition.
 
-All detailed related work, definitions, methods, and results should live in the paper content, not duplicated outside it.
+Detailed related work, definitions, methods, and results should live in the paper content rather than being duplicated outside it.
 
 ## Publication representation (dual-use)
 
 Each included publication lives at:
 
-- `publications/publication_{unique_term}/` (the flattened “paper text”)
-    - `main.tex` (the standalone journal build entrypoint, includes `content.tex`)
-    - `content.tex` (the paper content entrypoint, includes the sections)
-    - `sec_{section_slug}.tex` (individual sections)
+- `publications/publication_{unique_term}/`
+    - `main.tex` — the standalone journal build entrypoint, which includes `content.tex`.
+    - `content.tex` — the shared paper content entrypoint, which includes the paper sections.
+    - `sec_{section_slug}.tex` — individual paper sections.
 
-Thesis-specific wrappers for the publication live at:
+The thesis chapter wrapper lives at:
 
-- `thesis/chapters/chapt_pub_{unique_term}/` (shared with the chapter overview)
-    - `preface.tex` (citation, venue, publication status)
-    - `contribution_statement.tex` (authorship / your contribution)
-    - `linking_commentary.tex` (how it fits the thesis; what differs vs published version)
-    - `include.tex` (stable include interface for the thesis chapter; uses `\subimport` to resolve relative paths in the paper content)
+- `thesis/chapters/chapt_pub_{unique_term}/`
+    - `chapter.tex` — declares the chapter and inputs its components in
+      reading order.
+    - `preface.tex` — introduces the chapter's role in the thesis and
+      records publication metadata, including citation, venue and status.
+    - `contribution_statement.tex` — records authorship and contributions.
+    - `linking_commentary.tex` — follows the paper, connecting its contribution to the thesis and providing a transition. It may also note relevant differences from the published version.
 
-Additionally, ensure advisory section files exist under `publications/publication_{unique_term}/` even before they’re finalized (they can be empty placeholders initially), e.g. `sec_introduction.tex`, `sec_related_work.tex`, etc.
+`chapter.tex` inputs the preface and contribution statement, uses `\subimport` to include the shared publication `content.tex`, and then inputs the linking commentary. 
+The paper content remains in the publication directory; there is no separate copy or `include.tex` interface in the chapter wrapper.
 
-`thesis/chapters/chapt_pub_{unique_term}/include.tex` must be the stable interface that the thesis chapter inputs. It should input the local wrapper files, then use `\subimport` to include the paper’s `publications/publication_{unique_term}/content.tex`. Using `\subimport` (from the `import` package) ensures that `\input` commands inside the paper's `content.tex` correctly resolve relative to the paper's directory, even when compiled as part of the main thesis.
+The chapter-level preface does not replace the thesis-wide `frontmatter/preface_publications.tex`. Keep publication and contribution  information consistent between them.
+
+Publication section files may be created as empty placeholders before they are finalised, for example `sec_introduction.tex` and `sec_related_work.tex`.
 
 ## Quantum article style (Quantum journal) + Overleaf compatibility
 
@@ -241,12 +246,20 @@ The script detects whether to use `bibtex` or `biber` by checking for biblatex c
 
 ## Chapter folder template
 
-Each chapter folder:
+A regular chapter folder contains:
 
-- `chapter.tex` (contains `\chapter{...}` and inputs its `sec_*.tex` files)
-- multiple `sec_{title_slug}.tex` files (no numbering in filenames)
+- `chapter.tex` — declares `\chapter{...}` and inputs the chapter sections.
+- `sec_{title_slug}.tex` — section files, without numbering in filenames.
 
-`chapter.tex` should explicitly list inputs in the intended reading order.
+An included-publication chapter contains:
+
+- `chapter.tex`
+- `preface.tex`
+- `contribution_statement.tex`
+- `linking_commentary.tex`
+
+Its `chapter.tex` imports the shared publication content directly between the contribution statement and linking commentary. 
+In all chapters,`chapter.tex` explicitly lists inputs in the intended reading order.
 
 ## Main include order (high level)
 
@@ -287,7 +300,7 @@ This repo is designed so an agent can later convert the included-publication cha
 Add thesis-only material (extra background, expanded proofs, extra experiments, extended discussion) around the included paper content, while keeping:
 
 - `publications/publication_{unique_term}/` as the stable “paper text”
-- `thesis/chapters/chapt_pub_{unique_term}/include.tex` as the stable include interface
+- `thesis/chapters/chapt_pub_{unique_term}/chapter.tex` as the chapter entrypoint, with the shared paper content imported directly.
 
 ## Agent-enactable mechanical steps (per included-publication chapter)
 
@@ -300,14 +313,14 @@ For each included-publication chapter folder (named `chapt_pub_{unique_term}`):
 - `sec_extended_results_or_ablations.tex` (optional)
 - `sec_postpaper_discussion.tex` (optional)
 
-2) Update the chapter’s `chapter.tex` to input sections in a revised order:
+2) Update the chapter's `chapter.tex` to input components in a revised order:
 
-- overview
-- (optional) extra background / notation
-- publication wrapper
-- included publication (still via `thesis/chapters/chapt_pub_{unique_term}/include`)
-- (optional) extended proofs/results/discussion
-- transition
+- preface: chapter overview and publication metadata
+- contribution statement
+- optional extra background or notation
+- included publication, directly imported from the publication's `content.tex`
+- optional extended methods, proofs, results or discussion
+- linking commentary and transition
 
 3) Avoid duplication:
 
