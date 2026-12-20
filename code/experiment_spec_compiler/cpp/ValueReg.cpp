@@ -57,27 +57,32 @@ LogicalResult verifyQubitAllocation(Operation *op, ArrayRef<int64_t> qubits, int
 
 template <typename Op>
 LogicalResult verifyOutOfPlaceBinOp(Op op) {
-  if (op.getDst() < 0 || op.getLhs() < 0 || op.getRhs() < 0)
+  auto dst = static_cast<int64_t>(op.getDst());
+  auto lhs = static_cast<int64_t>(op.getLhs());
+  auto rhs = static_cast<int64_t>(op.getRhs());
+  if (dst < 0 || lhs < 0 || rhs < 0)
     return op.emitOpError("register indices must be non-negative");
-  if (op.getDst() == op.getLhs() || op.getDst() == op.getRhs())
-    return op.emitOpError("dst register ") << op.getDst() << " must differ from lhs and rhs";
-  return verifyQubitAllocation(op, op.getQubits(), op.getWidth());
+  if (dst == lhs || dst == rhs)
+    return op.emitOpError("dst register ") << dst << " must differ from lhs and rhs";
+  return verifyQubitAllocation(op, op.getQubits(), static_cast<int64_t>(op.getWidth()));
 }
 
 template <typename Op>
 LogicalResult verifyInplaceBinOp(Op op) {
-  if (op.getAmount() < 0 || op.getTarget() < 0)
+  auto amount = static_cast<int64_t>(op.getAmount());
+  auto target = static_cast<int64_t>(op.getTarget());
+  if (amount < 0 || target < 0)
     return op.emitOpError("register indices must be non-negative");
-  if (op.getTarget() == op.getAmount())
-    return op.emitOpError("target and amount must be distinct registers, got ") << op.getTarget();
-  return verifyWidth(op, op.getWidth());
+  if (target == amount)
+    return op.emitOpError("target and amount must be distinct registers, got ") << target;
+  return verifyWidth(op, static_cast<int64_t>(op.getWidth()));
 }
 
 template <typename Op>
 LogicalResult verifyConstInplaceBinOp(Op op) {
-  if (op.getTarget() < 0)
+  if (static_cast<int64_t>(op.getTarget()) < 0)
     return op.emitOpError("target register index must be non-negative");
-  return verifyWidth(op, op.getWidth());
+  return verifyWidth(op, static_cast<int64_t>(op.getWidth()));
 }
 
 } // namespace
@@ -100,8 +105,9 @@ void VRegDialect::initialize() {
 }
 
 LogicalResult PoolOp::verify() {
-  if (getQubits() < 0)
-    return emitOpError("pool qubits must be non-negative, got ") << getQubits();
+  auto qubits = static_cast<int64_t>(getQubits());
+  if (qubits < 0)
+    return emitOpError("pool qubits must be non-negative, got ") << qubits;
   if (auto func = (*this)->getParentOfType<func::FuncOp>()) {
     int count = 0;
     func.walk([&](PoolOp) { ++count; });
@@ -112,26 +118,31 @@ LogicalResult PoolOp::verify() {
 }
 
 LogicalResult PrepConstOp::verify() {
-  if (getReg() < 0)
+  if (static_cast<int64_t>(getReg()) < 0)
     return emitOpError("register index must be non-negative");
-  if (failed(verifyQubitAllocation(*this, getQubits(), getWidth())))
+  auto w = static_cast<int64_t>(getWidth());
+  auto val = static_cast<int64_t>(getValue());
+  if (failed(verifyQubitAllocation(*this, getQubits(), w)))
     return failure();
-  if (!fitsSignedWidth(getValue(), getWidth()))
-    return emitOpError("constant value ") << getValue() << " does not fit in signed width " << getWidth();
+  if (!fitsSignedWidth(val, w))
+    return emitOpError("constant value ") << val << " does not fit in signed width " << w;
   return success();
 }
 
 LogicalResult PrepDistOp::verify() {
-  if (getReg() < 0)
+  if (static_cast<int64_t>(getReg()) < 0)
     return emitOpError("register index must be non-negative");
-  if (getStart() >= getStop())
-    return emitOpError("range requires start < stop, got ") << getStart() << ".." << getStop();
-  if (failed(verifyQubitAllocation(*this, getQubits(), getWidth())))
+  auto start = static_cast<int64_t>(getStart());
+  auto stop = static_cast<int64_t>(getStop());
+  auto w = static_cast<int64_t>(getWidth());
+  if (start >= stop)
+    return emitOpError("range requires start < stop, got ") << start << ".." << stop;
+  if (failed(verifyQubitAllocation(*this, getQubits(), w)))
     return failure();
-  __int128 lo = static_cast<__int128>(getStart());
-  __int128 hi = static_cast<__int128>(getStop()) - 1;
-  if (!fitsSignedWidth(lo, getWidth()) || !fitsSignedWidth(hi, getWidth()))
-    return emitOpError("range [") << getStart() << ", " << getStop() << ") does not fit in signed width " << getWidth();
+  __int128 lo = static_cast<__int128>(start);
+  __int128 hi = static_cast<__int128>(stop) - 1;
+  if (!fitsSignedWidth(lo, w) || !fitsSignedWidth(hi, w))
+    return emitOpError("range [") << start << ", " << stop << ") does not fit in signed width " << w;
   return success();
 }
 
@@ -146,13 +157,13 @@ LogicalResult AddConstInplaceOp::verify() { return verifyConstInplaceBinOp(*this
 LogicalResult SubConstInplaceOp::verify() { return verifyConstInplaceBinOp(*this); }
 
 LogicalResult ReleaseOp::verify() {
-  if (getReg() < 0)
+  if (static_cast<int64_t>(getReg()) < 0)
     return emitOpError("register index must be non-negative");
   return success();
 }
 
 LogicalResult ReturnOp::verify() {
-  if (getReg() < 0)
+  if (static_cast<int64_t>(getReg()) < 0)
     return emitOpError("register index must be non-negative");
   auto func = (*this)->getParentOfType<func::FuncOp>();
   FunctionType fty = func.getFunctionType();

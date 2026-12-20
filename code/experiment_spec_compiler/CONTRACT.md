@@ -6,12 +6,10 @@ This document specifies the architecture, TCB, and interfaces for `experiment_sp
 
 ## 0. Scope & Non-Leakage Rules
 
-- **In scope (Stages 0–4):** Surface grammar of `Syntax.thy` (`SourceSyntax.thy`), `Value-dist` (`vdist`) generic MLIR dialect (`MLIRSyntax.thy`), Isabelle computational elaborator (`Elaborate.thy`), zero-rewrite pass spine (`mem2reg`, `sccp`, `cse`, `canonicalize`, `resolve-vdist-instances`), compositional Isabelle validator (`Validator.thy` + `Export.thy` + Poly/ML CLI `spec-validator`), and Stage 3/4 proven algebraic rewrites (`x ± 0`, `(x ± c1) ± c2`, `x * 1`, `1 * x`, `x / 1`, `(x * c1) * c2`, and `Commutative` `vdist.add`/`vdist.mul` matching). See [AGENTS.md](AGENTS.md) for local coding and verification standards.
-- **Hard-stopped (Stretch Goals S1–S4 — DO NOT IMPLEMENT):**
+- **In scope (Stages 0–4 + Stretch Goals S2 & S3):** Surface grammar of `Syntax.thy` (`SourceSyntax.thy`), `Value-dist` (`vdist`) generic MLIR dialect (`MLIRSyntax.thy`), Isabelle computational elaborator (`Elaborate.thy`), universal `∀p` compiler proofs (`ElaborateProofs.thy`, `ResolveInstances.thy`, `ResolveInstancesProofs.thy`), zero-rewrite and Stage 3/4 proven algebraic rewrite spines (`mem2reg`, `sccp`, `vdist-rewrites`, `cse`, `canonicalize`, `resolve-vdist-instances`), compositional `vdist` validator (`Validator.thy`), `S2` finite-width `Value-reg` (`vreg`) generic MLIR dialect and passes (`Scalarize.cpp`, `LowerToReg.cpp`, `ScheduleRelease.cpp`, `AssignQubits.cpp`), `S2` Isabelle formalisation and bidirectional codec (`RegIR.thy`, `RegSyntax.thy`, `RegSyntaxProofs.thy`, `SymEvalReg.thy`, `RegValidator.thy`), and unified Poly/ML CLI (`Export.thy` + `cli_main.sml` -> `spec-validator`). See [AGENTS.md](AGENTS.md) for local coding and verification standards.
+- **Deferred Stretch Goals (Not Implemented — DO NOT IMPLEMENT HERE):**
   - `S1`: Small-step continuation machine (`M1–M7`) over the straight-line Model B grammar (optional / decoupled).
-  - `S2`: Finite-width bitwidth refinement, linear register lowering, `in-place` / copy-to-move consumption checks, and reversibility-checked `release` / clean-`|0⟩` ancilla uncomputation.
-  - `S3`: Universal (`∀p`) elaboration / replay compiler proofs (`2A+`) and Level 3 external text seam closure.
-  - `S4`: Initial straight-line circuit emission (`Circuit_0`), Isabelle proof/certification of probabilistic equivalence to Model B, and handoff of gate-level circuit rewrites (`Circuit_0 -> Circuit_opt`) to a formally verified circuit optimiser/verifier.
+  - `S4`: Initial straight-line circuit emission (`Circuit_0`), Isabelle proof/certification of probabilistic equivalence to Model B, and handoff of gate-level circuit rewrites (`Circuit_0 -> Circuit_opt`) to a formally verified circuit optimiser/verifier (VOQC/SQIR, VyZX, or Isabelle circuit/ZX checker; zero MQT).
 - **Out of scope (absent from formal Model B `Syntax.thy`; split to separate experiment):**
   - Booleans, comparisons, conditionals (`scf.if` / `vdist.select`), loops of any kind (`scf.for`, `scf.while`), or recursion.
 - **Zero bias leakage from `experiment_existing_ir`:**
@@ -134,6 +132,32 @@ Plus `"memref.alloca"() <{operandSegmentSizes = array<i32: 0, 0>}> : () -> memre
 - `spec-validator --roundtrip-src <src-file>`:
   - Exit `0`, stdout: canonical `v3` source (`parse_src` -> `print_src`).
   - Exit `2`, stdout: `PARSE_ERROR: <reason>`.
+- `spec-validator --certify-reg <src-file> <pre-mlir-file> <post-mlir-file> <reg-mlir-file>`:
+  - Exit `0`, stdout: `CERTIFIED` when `parse_src`, `parse_mlir` (on pre and post), `parse_reg_mlir` (on reg), and `RegValidator.check_reg_prog_eq_result` all succeed (guaranteeing no signed `w`-bit wraparound, disjoint physical qubit pool indices, and reversibility-checked `vreg.release`).
+  - Exit `1`, stdout: `REJECTED: <reason>` when certification fails.
+  - Exit `2`, stdout: `PARSE_ERROR: <reason>` on malformed inputs or bad arguments/files.
+- `spec-validator --roundtrip-reg <reg-file>`:
+  - Exit `0`, stdout: canonical generic `vreg` MLIR (`parse_reg_mlir` -> `print_reg_mlir`).
+  - Exit `2`, stdout: `PARSE_ERROR: <reason>`.
+- `spec-validator --resolve-instances-verified <mlir-file>`:
+  - Exit `0`, stdout: canonical generic `vdist` MLIR after universally verified `ResolveInstances.resolve_ir_instances`.
+  - Exit `2`, stdout: `PARSE_ERROR: <reason>` or `ELABORATE_ERROR: <reason>`.
+
+---
+
+## 2B. `Value-reg` Generic MLIR Dialect (`vreg` / `RegSyntax.thy`)
+
+Implemented for Stretch Goal `S2` (strict ASCII alphabetical attribute dictionary order inside `"func.func"() <{function_type = () -> (), sym_name = "main"}> ({ ... }) : () -> ()`):
+1. `"vreg.pool"() <{qubits = P : i64}> : () -> ()`
+2. `"vreg.prep_const"() <{qubits = array<i64: ...>, reg = R : i64, value = V : i64, width = W : i64}> : () -> ()`
+3. `"vreg.prep_dist"() <{qubits = array<i64: ...>, reg = R : i64, start = LO : i64, stop = HI : i64, width = W : i64}> : () -> ()`
+4. `"vreg.add"` / `"vreg.sub"` / `"vreg.mul"` `() <{dst = D : i64, lhs = L : i64, qubits = array<i64: ...>, rhs = R : i64, width = W : i64}> : () -> ()`
+5. `"vreg.add_inplace"` / `"vreg.sub_inplace"` `() <{amount = A : i64, target = T : i64, width = W : i64}> : () -> ()` (`target != amount`)
+6. `"vreg.add_const_inplace"` / `"vreg.sub_const_inplace"` `() <{amount = C : i64, target = T : i64, width = W : i64}> : () -> ()`
+7. `"vreg.release"() <{reg = R : i64}> : () -> ()`
+8. `"vreg.return"() <{reg = R : i64}> : () -> ()`
+
+Pass pipeline (`spec-compiler-opt --pass-pipeline=... --mlir-print-op-generic`): `--vdist-scalarize`, `--vdist-to-vreg`, `--vreg-schedule-release{strategy=lazy|eager budget=N}`, `--vreg-assign-qubits{budget=N}`.
 
 ---
 
@@ -179,5 +203,5 @@ Plus `"memref.alloca"() <{operandSegmentSizes = array<i32: 0, 0>}> : () -> memre
 1. `0 * (1 / a) -> 0` seeded in `MLIR_post`.
 2. `(1 / a) - (1 / a) -> 0` seeded in `MLIR_post`.
 
-### Extension Hooks Documented (Not Implemented — Hard Stop Gate)
-- `S1` (optional small-step `M1–M7` on straight-line spec), `S2` (finite-width refinement, linear registers & reversibility-checked `release`), `S3` (universal `2A+` elaboration/replay proofs & Level 3 seam), and `S4` (initial `Circuit_0` emission, probabilistic equivalence to Model B & formally verified circuit-rewrite handoff) remain **unimplemented**. Booleans, comparisons, conditionals, and loops of any kind are outside the formal Model B spec and split out to a separate extended-language experiment.
+### Remaining Extension Hooks Documented (Not Implemented)
+- `S1` (optional small-step `M1–M7` on straight-line spec) and `S4` (initial `Circuit_0` emission, probabilistic equivalence to Model B & formally verified circuit-rewrite handoff) remain **unimplemented**. Booleans, comparisons, conditionals, and loops of any kind are outside the formal Model B spec and split out to a separate extended-language experiment.

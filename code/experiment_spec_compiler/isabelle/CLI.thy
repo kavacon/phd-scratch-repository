@@ -1,5 +1,5 @@
 theory CLI
-  imports Elaborate
+  imports Elaborate RegSyntax RegValidator ResolveInstances
 begin
 
 section \<open>Raw-Text CLI Entrypoints\<close>
@@ -56,5 +56,39 @@ definition roundtrip_src_text :: "String.literal \<Rightarrow> cli_result" where
      (case SourceSyntax.parse_src (String.explode src_lit) of
         None \<Rightarrow> CliParseErr (String.implode ''failed to parse source program'')
       | Some ast \<Rightarrow> CliOk (String.implode (SourceSyntax.print_src ast)))"
+
+definition certify_reg_raw_text ::
+  "String.literal \<Rightarrow> String.literal \<Rightarrow> String.literal \<Rightarrow> String.literal \<Rightarrow> cert_result" where
+  "certify_reg_raw_text src_lit pre_lit post_lit reg_lit =
+     (case SourceSyntax.parse_src (String.explode src_lit) of
+        None \<Rightarrow> CertParseErr (String.implode ''failed to parse source program'')
+      | Some ast \<Rightarrow>
+          (case MLIRSyntax.parse_mlir (String.explode pre_lit) of
+             None \<Rightarrow> CertParseErr (String.implode ''failed to parse pre-MLIR'')
+           | Some ir_pre \<Rightarrow>
+               (case MLIRSyntax.parse_mlir (String.explode post_lit) of
+                  None \<Rightarrow> CertParseErr (String.implode ''failed to parse post-MLIR'')
+                | Some ir_post \<Rightarrow>
+                    (case RegSyntax.parse_reg_mlir (String.explode reg_lit) of
+                       None \<Rightarrow> CertParseErr (String.implode ''failed to parse reg-MLIR'')
+                     | Some reg_p \<Rightarrow>
+                         (case RegValidator.check_reg_prog_eq_result ast ir_pre ir_post reg_p of
+                            None \<Rightarrow> CertOk
+                          | Some reason \<Rightarrow> CertReject (String.implode reason))))))"
+
+definition roundtrip_reg_text :: "String.literal \<Rightarrow> cli_result" where
+  "roundtrip_reg_text reg_lit =
+     (case RegSyntax.parse_reg_mlir (String.explode reg_lit) of
+        None \<Rightarrow> CliParseErr (String.implode ''failed to parse reg-MLIR'')
+      | Some reg_p \<Rightarrow> CliOk (String.implode (RegSyntax.print_reg_mlir reg_p)))"
+
+definition resolve_instances_verified_text :: "String.literal \<Rightarrow> cli_result" where
+  "resolve_instances_verified_text mlir_lit =
+     (case MLIRSyntax.parse_mlir (String.explode mlir_lit) of
+        None \<Rightarrow> CliParseErr (String.implode ''failed to parse MLIR'')
+      | Some ir \<Rightarrow>
+          (case ResolveInstances.resolve_ir_instances ir of
+             Inl err \<Rightarrow> CliElabErr (String.implode err)
+           | Inr ir' \<Rightarrow> CliOk (String.implode (MLIRSyntax.print_mlir ir'))))"
 
 end

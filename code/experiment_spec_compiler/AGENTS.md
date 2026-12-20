@@ -6,8 +6,8 @@ Experiment-local coding, architecture, and verification standards for `experimen
 
 - **Layering:** Respect `compiler < checking < demo < experiment_*` (`helper/tests/test_layering.py` enforces this). Never import from another experiment.
 - **Protected areas:** Do not modify `code/helper/`, `code/experiment_existing_ir/`, or core Model B theories (`code/formalisation/isabelle/big_step_rv_semantics/{Syntax,Types,SemanticDomains,BigStep,Foundations,Evaluation,Preservation,Progress,TypeSafety}.thy`) unless explicitly approved.
-- **No leakage or premature lowering:** Never introduce `lark`, `xdsl`, `i32` / fixed-width integer lock-in, rank-0 `memref<!dist>` cells, `dist.is_single`, `DROP`, `add_assign` consumption checks, `release`, or MQT `qc` gate lowering into `experiment_spec_compiler`.
-- **Deferrals stay deferred:** Do not implement stretch goals (`S1`–`S4`) or unapproved analyses prematurely.
+- **No leakage or premature lowering:** Never introduce `lark`, `xdsl`, `i32` / fixed-width integer lock-in on `vdist`, rank-0 `memref<!dist>` cells, `dist.is_single`, `DROP`, `add_assign` consumption checks, MQT `qc` gate lowering, or booleans/comparisons/conditionals/loops into `experiment_spec_compiler`.
+- **Deferrals stay deferred:** Stretch Goals `S2` (`vreg` finite-width linear register lowering, reversibility-checked `release`, physical qubit pool) and `S3` (universal `∀p` proofs & Level 3 bidirectional codecs) are in scope; keep `S1` (small-step `M1–M7`), `S4` (`Circuit_0` emission & verified circuit rewrites), and extended-language control flow out of `experiment_spec_compiler`.
 
 ## Architecture & Standard MLIR First
 
@@ -21,7 +21,7 @@ Experiment-local coding, architecture, and verification standards for `experimen
 
 - **Proof-before-enable:** Prove semantic/normalisation soundness in Isabelle (`SymTerm.thy`, `SymMatch.thy`) *before* relying on a new C++ transformation or stock pass behaviour in compilation pipelines.
 - **Zero proof gaps:** Never introduce `sorry`, `oops`, `axiomatization`, `oracle`, or `code_printing` in any `.thy` file.
-- **Small modular theories:** Keep theories focused and separable (`SyntaxCommon.thy` for shared helpers; separate `DecimalRatProofs.thy`, `SourceLexerProofs.thy`, `SourceParserProofs.thy`, `MLIRLexerProofs.thy`, `MLIRParserProofs.thy`; split symbolic pipeline across `SymTerm.thy`, `SymEvalAST.thy`, `SymEvalIR.thy`, `SymMatch.thy`, and top-level `Validator.thy`; thin `CLI.thy` and `Export.thy`).
+- **Small modular theories:** Keep theories focused and separable (`SyntaxCommon.thy` for shared helpers; `DecimalRatProofs.thy`, `SourceLexerProofs.thy`, `SourceParserProofs.thy`, `MLIRLexerProofs.thy`, `MLIRParserProofs.thy`, `RegSyntax.thy`, `RegSyntaxProofs.thy`; symbolic/register validators `SymTerm.thy`, `SymEvalAST.thy`, `SymEvalIR.thy`, `SymMatch.thy`, `Validator.thy`, `RegIR.thy`, `SymEvalReg.thy`, `RegValidator.thy`; universal `S3` theories `ElaborateProofs.thy`, `ResolveInstances.thy`, `ResolveInstancesProofs.thy`; thin `CLI.thy` and `Export.thy`).
 - **Naming & definitions:** Use descriptive lemma, definition, and function names (avoid cryptic acronyms or numbered shorthands). Prefer well-founded `function` definitions with explicit `measure` termination proofs over fuel parameters. Avoid Poly/ML code-generation warnings (`equal_bool_code`/`nth_code` conventions in `Export.thy`).
 
 ## Python & Testing Standards

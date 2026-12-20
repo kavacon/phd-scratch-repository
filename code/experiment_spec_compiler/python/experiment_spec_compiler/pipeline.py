@@ -7,7 +7,13 @@ from pathlib import Path
 import subprocess
 from typing import Sequence
 
-from experiment_spec_compiler.validator import _find_tool, elaborate
+from experiment_spec_compiler.validator import (
+    _find_tool,
+    elaborate,
+    resolve_instances_verified,
+    roundtrip_mlir,
+    roundtrip_reg,
+)
 
 SPINE_PASSES: tuple[str, ...] = (
     "mem2reg",
@@ -26,6 +32,23 @@ REWRITE_SPINE_PASSES: tuple[str, ...] = (
     "resolve-vdist-instances",
 )
 
+REG_LOWERING_PASSES: tuple[str, ...] = (
+    "vdist-scalarize",
+    "vdist-to-vreg",
+    "vreg-schedule-release",
+    "vreg-assign-qubits",
+)
+
+FUNC_PASS_NAMES: frozenset[str] = frozenset(
+    {
+        "vdist-rewrites",
+        "cse",
+        "canonicalize",
+        "resolve-vdist-instances",
+        *REG_LOWERING_PASSES,
+    }
+)
+
 
 class PipelineError(RuntimeError):
     """Raised when ``spec-compiler-opt`` is missing or fails."""
@@ -36,6 +59,16 @@ class CompileResult:
     passes: tuple[str, ...]
     mlir_pre: str
     mlir_post: str
+    stages: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class RegCompileResult:
+    passes: tuple[str, ...]
+    reg_passes: tuple[str, ...]
+    mlir_pre: str
+    mlir_post: str
+    mlir_reg: str
     stages: tuple[tuple[str, str], ...] = ()
 
 
@@ -71,6 +104,38 @@ def resolve_passes(
     return tuple(name for name in base if name not in skip_set)
 
 
+def resolve_reg_passes(
+    strategy: str = "lazy",
+    budget: int | None = None,
+) -> tuple[str, ...]:
+    """Compute the ordered tuple of Stretch Goal S2 ``vreg`` lowering passes."""
+    if strategy not in ("lazy", "eager"):
+        raise ValueError(f"invalid release strategy {strategy!r}; expected 'lazy' or 'eager'")
+    if budget is not None and budget <= 0:
+        raise ValueError(f"budget must be positive when specified, got {budget}")
+
+    rel_opts = [f"strategy={strategy}"]
+    if budget is not None:
+        rel_opts.append(f"budget={budget}")
+    release_pass = f"vreg-schedule-release{{{' '.join(rel_opts)}}}"
+    assign_pass = (
+        f"vreg-assign-qubits{{budget={budget}}}"
+        if budget is not None
+        else "vreg-assign-qubits"
+    )
+    return ("vdist-scalarize", "vdist-to-vreg", release_pass, assign_pass)
+
+
+def _format_opt_flags(passes: Sequence[str]) -> list[str]:
+    if not any("{" in p for p in passes):
+        return [f"--{p}" for p in passes]
+    elems = [
+        f"func.func({p})" if p.split("{", 1)[0] in FUNC_PASS_NAMES else p
+        for p in passes
+    ]
+    return [f"--pass-pipeline=builtin.module({','.join(elems)})"]
+
+
 def run_opt(
     mlir_text: str,
     passes: Sequence[str] = SPINE_PASSES,
@@ -78,8 +143,7 @@ def run_opt(
 ) -> str:
     """Run ``spec-compiler-opt --mlir-print-op-generic`` with ``passes`` over ``mlir_text``."""
     binary = opt_bin or find_opt_binary()
-    flags = [f"--{p}" for p in passes]
-    flags.append("--mlir-print-op-generic")
+    flags = [*_format_opt_flags(passes), "--mlir-print-op-generic"]
     proc = subprocess.run(
         [str(binary), *flags],
         input=mlir_text,
@@ -100,6 +164,7 @@ def compile_program(
     passes: Sequence[str] | None = None,
     skip: Sequence[str] = (),
     rewrites: bool = False,
+    verified_instances: bool = False,
     record_stages: bool = False,
     opt_bin: Path | None = None,
     validator_bin: Path | None = None,
@@ -107,7 +172,7 @@ def compile_program(
     """Elaborate ``source`` to ``MLIR_pre`` and run the requested pass spine."""
     mlir_pre = elaborate(source, validator_bin=validator_bin)
     selected = resolve_passes(passes=passes, skip=skip, rewrites=rewrites)
-    if not record_stages:
+    if not record_stages and not (verified_instances and "resolve-vdist-instances" in selected):
         mlir_post = run_opt(mlir_pre, selected, opt_bin=opt_bin) if selected else mlir_pre
         return CompileResult(
             passes=selected,
@@ -118,11 +183,66 @@ def compile_program(
     current = mlir_pre
     stage_list: list[tuple[str, str]] = []
     for pass_name in selected:
-        current = run_opt(current, (pass_name,), opt_bin=opt_bin)
-        stage_list.append((pass_name, current))
+        if verified_instances and pass_name == "resolve-vdist-instances":
+            current = resolve_instances_verified(current, validator_bin=validator_bin)
+        else:
+            current = run_opt(current, (pass_name,), opt_bin=opt_bin)
+        if record_stages:
+            stage_list.append((pass_name, current))
     return CompileResult(
         passes=selected,
         mlir_pre=mlir_pre,
         mlir_post=current,
+        stages=tuple(stage_list),
+    )
+
+
+def compile_to_reg(
+    source: str,
+    *,
+    passes: Sequence[str] | None = None,
+    skip: Sequence[str] = (),
+    rewrites: bool = False,
+    strategy: str = "lazy",
+    budget: int | None = None,
+    verified_instances: bool = False,
+    roundtrip_check: bool = True,
+    record_stages: bool = False,
+    opt_bin: Path | None = None,
+    validator_bin: Path | None = None,
+) -> RegCompileResult:
+    """Compile ``source`` through ``vdist`` into finite-width generic ``vreg`` MLIR."""
+    vdist_res = compile_program(
+        source,
+        passes=passes,
+        skip=skip,
+        rewrites=rewrites,
+        verified_instances=verified_instances,
+        record_stages=record_stages,
+        opt_bin=opt_bin,
+        validator_bin=validator_bin,
+    )
+    if roundtrip_check:
+        roundtrip_mlir(vdist_res.mlir_post, validator_bin=validator_bin)
+
+    reg_passes = resolve_reg_passes(strategy=strategy, budget=budget)
+    stage_list = list(vdist_res.stages)
+    if not record_stages:
+        mlir_reg = run_opt(vdist_res.mlir_post, reg_passes, opt_bin=opt_bin)
+    else:
+        mlir_reg = vdist_res.mlir_post
+        for reg_pass in reg_passes:
+            mlir_reg = run_opt(mlir_reg, (reg_pass,), opt_bin=opt_bin)
+            stage_list.append((reg_pass, mlir_reg))
+
+    if roundtrip_check:
+        roundtrip_reg(mlir_reg, validator_bin=validator_bin)
+
+    return RegCompileResult(
+        passes=vdist_res.passes,
+        reg_passes=reg_passes,
+        mlir_pre=vdist_res.mlir_pre,
+        mlir_post=vdist_res.mlir_post,
+        mlir_reg=mlir_reg,
         stages=tuple(stage_list),
     )

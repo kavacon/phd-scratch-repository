@@ -16,5 +16,13 @@ session Spec_Compiler_Validator = Big_Step_RV_Semantics +
     MLIRLexerProofs
     MLIRParserProofs
     Elaborate
+    ElaborateProofs
+    ResolveInstances
+    ResolveInstancesProofs
+    RegIR
+    RegSyntax
+    RegSyntaxProofs
+    SymEvalReg
+    RegValidator
     CLI
     Export

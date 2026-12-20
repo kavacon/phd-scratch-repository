@@ -45,7 +45,7 @@ fi
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-"$ISABELLE_BIN" build -v -j 1 -o threads=4 -o timeout=240 -d "$BIGSTEP_DIR" -D "$SCRIPT_DIR"
+"$ISABELLE_BIN" build -v -j 1 -o threads=4 -o timeout=480 -d "$BIGSTEP_DIR" -D "$SCRIPT_DIR"
 "$ISABELLE_BIN" export \
   -d "$BIGSTEP_DIR" \
   -d "$SCRIPT_DIR" \

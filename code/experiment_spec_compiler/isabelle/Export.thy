@@ -19,6 +19,7 @@ section \<open>SML Code Generation for Raw-Text Spec Compiler & Validator CLI\<c
 
 export_code
   compile_pre_text certify_raw_text roundtrip_mlir_text roundtrip_src_text
+  certify_reg_raw_text roundtrip_reg_text resolve_instances_verified_text
   CliOk CliParseErr CliElabErr CertOk CertReject CertParseErr
   in SML module_name SpecValidator file_prefix "spec_validator"
 

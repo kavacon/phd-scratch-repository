@@ -100,6 +100,30 @@ def elaborate(source: str, *, validator_bin: Path | None = None) -> str:
     _raise_validator_error("--compile-pre", proc)
 
 
+def _run_certify(
+    flag: str,
+    file_contents: tuple[tuple[str, str], ...],
+    *,
+    validator_bin: Path | None = None,
+) -> CertificationResult:
+    with tempfile.TemporaryDirectory() as tmpdir:
+        root = Path(tmpdir)
+        paths: list[str] = []
+        for filename, content in file_contents:
+            path = root / filename
+            path.write_text(content, encoding="utf-8")
+            paths.append(str(path))
+
+        proc = run_validator_cli([flag, *paths], validator_bin=validator_bin)
+
+    output = (proc.stdout or proc.stderr).strip()
+    if proc.returncode == 0:
+        return CertificationResult(certified=True, message=output or "CERTIFIED")
+    if proc.returncode == 1:
+        return CertificationResult(certified=False, message=output or "REJECTED")
+    _raise_validator_error(flag, proc)
+
+
 def certify(
     source: str,
     mlir_pre: str,
@@ -108,29 +132,35 @@ def certify(
     validator_bin: Path | None = None,
 ) -> CertificationResult:
     """Certify raw ``(source, mlir_pre, mlir_post)`` via ``spec-validator --certify``."""
-    with tempfile.TemporaryDirectory() as tmpdir:
-        root = Path(tmpdir)
-        src_path = root / "prog.v3"
-        pre_path = root / "pre.mlir"
-        post_path = root / "post.mlir"
-        src_path.write_text(source, encoding="utf-8")
-        pre_path.write_text(mlir_pre, encoding="utf-8")
-        post_path.write_text(mlir_post, encoding="utf-8")
-
-        proc = run_validator_cli(
-            ["--certify", str(src_path), str(pre_path), str(post_path)],
-            validator_bin=validator_bin,
-        )
-
-    output = (proc.stdout or proc.stderr).strip()
-    if proc.returncode == 0:
-        return CertificationResult(certified=True, message=output or "CERTIFIED")
-    if proc.returncode == 1:
-        return CertificationResult(certified=False, message=output or "REJECTED")
-    _raise_validator_error("--certify", proc)
+    return _run_certify(
+        "--certify",
+        (("prog.v3", source), ("pre.mlir", mlir_pre), ("post.mlir", mlir_post)),
+        validator_bin=validator_bin,
+    )
 
 
-def _roundtrip_stdin(
+def certify_reg(
+    source: str,
+    mlir_pre: str,
+    mlir_post: str,
+    mlir_reg: str,
+    *,
+    validator_bin: Path | None = None,
+) -> CertificationResult:
+    """Certify raw ``(source, mlir_pre, mlir_post, mlir_reg)`` via ``spec-validator --certify-reg``."""
+    return _run_certify(
+        "--certify-reg",
+        (
+            ("prog.v3", source),
+            ("pre.mlir", mlir_pre),
+            ("post.mlir", mlir_post),
+            ("reg.mlir", mlir_reg),
+        ),
+        validator_bin=validator_bin,
+    )
+
+
+def _run_stdin_transform(
     flag: str,
     text: str,
     *,
@@ -144,9 +174,23 @@ def _roundtrip_stdin(
 
 def roundtrip_src(source: str, *, validator_bin: Path | None = None) -> str:
     """Parse and canonically reprint ``v3`` source via ``spec-validator --roundtrip-src``."""
-    return _roundtrip_stdin("--roundtrip-src", source, validator_bin=validator_bin)
+    return _run_stdin_transform("--roundtrip-src", source, validator_bin=validator_bin)
 
 
 def roundtrip_mlir(mlir_text: str, *, validator_bin: Path | None = None) -> str:
-    """Parse and canonically reprint generic MLIR via ``spec-validator --roundtrip-mlir``."""
-    return _roundtrip_stdin("--roundtrip-mlir", mlir_text, validator_bin=validator_bin)
+    """Parse and canonically reprint generic ``vdist`` MLIR via ``spec-validator --roundtrip-mlir``."""
+    return _run_stdin_transform("--roundtrip-mlir", mlir_text, validator_bin=validator_bin)
+
+
+def roundtrip_reg(reg_text: str, *, validator_bin: Path | None = None) -> str:
+    """Parse and canonically reprint generic ``vreg`` MLIR via ``spec-validator --roundtrip-reg``."""
+    return _run_stdin_transform("--roundtrip-reg", reg_text, validator_bin=validator_bin)
+
+
+def resolve_instances_verified(mlir_text: str, *, validator_bin: Path | None = None) -> str:
+    """Run the universally proved Isabelle SSA history-replay pass on generic ``vdist`` MLIR."""
+    return _run_stdin_transform(
+        "--resolve-instances-verified",
+        mlir_text,
+        validator_bin=validator_bin,
+    )

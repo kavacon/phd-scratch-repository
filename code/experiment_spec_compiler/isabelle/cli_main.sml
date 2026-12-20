@@ -57,13 +57,39 @@ fun runRoundtripMlir path =
 fun runRoundtripSrc path =
   handleCliResult (SpecValidator.roundtrip_src_text (readFileOrStdin path))
 
+fun runCertifyReg (srcPath, prePath, postPath, regPath) =
+  if List.length (List.filter (fn p => p = "-") [srcPath, prePath, postPath, regPath]) > 1 then
+    raise CliUsageError "at most one input argument may be '-' (stdin)"
+  else
+    let
+      val src = readFileOrStdin srcPath
+      val pre = readFileOrStdin prePath
+      val post = readFileOrStdin postPath
+      val reg = readFileOrStdin regPath
+    in
+      case SpecValidator.certify_reg_raw_text src pre post reg of
+        SpecValidator.CertOk => outAndExit ("CERTIFIED\n", 0)
+      | SpecValidator.CertReject reason => outAndExit ("REJECTED: " ^ reason ^ "\n", 1)
+      | SpecValidator.CertParseErr reason => outAndExit ("PARSE_ERROR: " ^ reason ^ "\n", 2)
+    end
+
+fun runRoundtripReg path =
+  handleCliResult (SpecValidator.roundtrip_reg_text (readFileOrStdin path))
+
+fun runResolveInstancesVerified path =
+  handleCliResult (SpecValidator.resolve_instances_verified_text (readFileOrStdin path))
+
 fun run () =
   (case CommandLine.arguments () of
      ["--compile-pre", srcPath] => runCompilePre srcPath
    | ["--certify", srcPath, prePath, postPath] => runCertify (srcPath, prePath, postPath)
    | ["--roundtrip-mlir", mlirPath] => runRoundtripMlir mlirPath
    | ["--roundtrip-src", srcPath] => runRoundtripSrc srcPath
-   | _ => raise CliUsageError "usage: spec-validator (--compile-pre <src> | --certify <src> <pre> <post> | --roundtrip-mlir <mlir> | --roundtrip-src <src>)")
+   | ["--certify-reg", srcPath, prePath, postPath, regPath] =>
+       runCertifyReg (srcPath, prePath, postPath, regPath)
+   | ["--roundtrip-reg", regPath] => runRoundtripReg regPath
+   | ["--resolve-instances-verified", mlirPath] => runResolveInstancesVerified mlirPath
+   | _ => raise CliUsageError "usage: spec-validator (--compile-pre <src> | --certify <src> <pre> <post> | --certify-reg <src> <pre> <post> <reg> | --roundtrip-mlir <mlir> | --roundtrip-reg <reg> | --roundtrip-src <src> | --resolve-instances-verified <mlir>)")
   handle CliUsageError msg => outAndExit ("CLI_ERROR: " ^ msg ^ "\n", 2)
        | IO.Io {name, ...} => outAndExit ("IO_ERROR: cannot read input: " ^ name ^ "\n", 2)
        | ex => outAndExit ("CLI_ERROR: " ^ exnMessage ex ^ "\n", 2)
