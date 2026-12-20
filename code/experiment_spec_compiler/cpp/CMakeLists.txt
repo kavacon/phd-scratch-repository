@@ -30,17 +30,29 @@ mlir_tablegen(ValueDistOps.h.inc -gen-op-decls -dialect=vdist)
 mlir_tablegen(ValueDistOps.cpp.inc -gen-op-defs -dialect=vdist)
 add_public_tablegen_target(ValueDistIncGen)
 
+set(LLVM_TARGET_DEFINITIONS ValueReg.td)
+mlir_tablegen(ValueRegDialect.h.inc -gen-dialect-decls -dialect=vreg)
+mlir_tablegen(ValueRegDialect.cpp.inc -gen-dialect-defs -dialect=vreg)
+mlir_tablegen(ValueRegOps.h.inc -gen-op-decls -dialect=vreg)
+mlir_tablegen(ValueRegOps.cpp.inc -gen-op-defs -dialect=vreg)
+add_public_tablegen_target(ValueRegIncGen)
+
 add_llvm_executable(spec-compiler-opt
   spec-compiler-opt.cpp
   ValueDist.cpp
   Mem2Reg.cpp
   Instances.cpp
   Rewrites.cpp
+  ValueReg.cpp
+  Scalarize.cpp
+  LowerToReg.cpp
+  ScheduleRelease.cpp
+  AssignQubits.cpp
 )
 set_target_properties(spec-compiler-opt PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
 )
-add_dependencies(spec-compiler-opt ValueDistIncGen)
+add_dependencies(spec-compiler-opt ValueDistIncGen ValueRegIncGen)
 
 target_link_libraries(spec-compiler-opt PRIVATE
   MLIRFuncDialect
