@@ -1,0 +1,3623 @@
+{
+  "metadata": {
+    "timestamp_utc": "2026-12-26T14:51:45Z",
+    "opt_binary": "/home/student.unimelb.edu.au/ckavadias/phd-scratch-repository/code/build/experiment_spec_compiler/spec-compiler-opt",
+    "validator_binary": "/home/student.unimelb.edu.au/ckavadias/phd-scratch-repository/code/build/experiment_spec_compiler/spec-validator",
+    "total_runtime_sec": 201.53,
+    "time_binary": "/usr/bin/time",
+    "pyzx_opt_max_qubits": 20,
+    "pyzx_equiv_max_qubits": 20,
+    "statevector_max_qubits": 14,
+    "per_op_timeout_sec": 30.0
+  },
+  "e1": {
+    "notes": "Width sweep uses a = 0..2^(w-2); b = 0..2^(w-2); return a + b; so signed sums fit cleanly in w bits (verified via emitted vreg widths [w, w-1, w]). spec-validator --certify-reg checks symbolic interval bounds over vreg ASTs in O(|IR|) time independent of bitwidth w (no basis-state enumeration), whereas Circuit_0 gate/depth counts grow linearly with w and PyZX full_reduce scales super-linearly and is capped at 20 qubits.",
+    "pyzx_opt_max_qubits": 20,
+    "pyzx_equiv_max_qubits": 20,
+    "width_sweep": [
+      {
+        "label": "w=3",
+        "source": "a = 0..2; b = 0..2; return a + b;",
+        "target_width": 3,
+        "range_stop": 2,
+        "observed_widths": [
+          3,
+          2,
+          3
+        ],
+        "max_width": 3,
+        "pool_qubits": 5,
+        "release_count": 0,
+        "elaborate_ms": 7.727,
+        "opt_vdist_ms": 24.114,
+        "opt_vreg_ms": 21.752,
+        "spec_compiler_opt_ms": 45.867,
+        "certify_reg_ms": 11.033,
+        "certify_reg_peak_rss_kb": 6012,
+        "certify_reg_rss_method": "usr_bin_time_v",
+        "certify_reg_certified": true,
+        "emit_circuit_ms": 7.039,
+        "certify_circuit_ms": 10.834,
+        "certify_circuit_peak_rss_kb": 6288,
+        "certify_circuit_certified": true,
+        "circuit_0": {
+          "qubits": 9,
+          "total_gates": 22,
+          "two_qubit_gates": 20,
+          "t_gates": 28,
+          "depth": 15,
+          "measurements": 3,
+          "ops": {
+            "ccx": 4,
+            "cx": 16,
+            "h": 2,
+            "measure": 3
+          }
+        },
+        "pyzx_opt": {
+          "status": "ok",
+          "wall_ms": 217.864,
+          "trusted_in_coq": false,
+          "metrics_after": {
+            "qubits": 9,
+            "total_gates": 76,
+            "two_qubit_gates": 49,
+            "t_gates": 16,
+            "depth": 46,
+            "measurements": 3,
+            "ops": {
+              "cx": 36,
+              "cz": 13,
+              "h": 10,
+              "measure": 3,
+              "rz": 17
+            }
+          }
+        },
+        "pyzx_equiv": {
+          "status": "ok",
+          "wall_ms": 116.726,
+          "equivalent": true,
+          "method": "pyzx_full_reduce+qiskit_statevector",
+          "zx_equivalent": true,
+          "statevector_equivalent": true,
+          "trusted_in_coq": false,
+          "details": "Unverified Python check passed (trusted_in_coq=False)."
+        },
+        "exact_target_width_match": true
+      },
+      {
+        "label": "w=6",
+        "source": "a = 0..16; b = 0..16; return a + b;",
+        "target_width": 6,
+        "range_stop": 16,
+        "observed_widths": [
+          6,
+          5,
+          6
+        ],
+        "max_width": 6,
+        "pool_qubits": 11,
+        "release_count": 0,
+        "elaborate_ms": 7.287,
+        "opt_vdist_ms": 23.043,
+        "opt_vreg_ms": 23.27,
+        "spec_compiler_opt_ms": 46.313,
+        "certify_reg_ms": 10.303,
+        "certify_reg_peak_rss_kb": 6032,
+        "certify_reg_rss_method": "usr_bin_time_v",
+        "certify_reg_certified": true,
+        "emit_circuit_ms": 7.436,
+        "certify_circuit_ms": 9.823,
+        "certify_circuit_peak_rss_kb": 6312,
+        "certify_circuit_certified": true,
+        "circuit_0": {
+          "qubits": 18,
+          "total_gates": 52,
+          "two_qubit_gates": 44,
+          "t_gates": 70,
+          "depth": 30,
+          "measurements": 6,
+          "ops": {
+            "ccx": 10,
+            "cx": 34,
+            "h": 8,
+            "measure": 6
+          }
+        },
+        "pyzx_opt": {
+          "status": "ok",
+          "wall_ms": 224.761,
+          "trusted_in_coq": false,
+          "metrics_after": {
+            "qubits": 18,
+            "total_gates": 214,
+            "two_qubit_gates": 135,
+            "t_gates": 40,
+            "depth": 118,
+            "measurements": 6,
+            "ops": {
+              "cx": 112,
+              "cz": 23,
+              "h": 28,
+              "measure": 6,
+              "rz": 51
+            }
+          }
+        },
+        "pyzx_equiv": {
+          "status": "ok",
+          "wall_ms": 423.597,
+          "equivalent": true,
+          "method": "pyzx_full_reduce",
+          "zx_equivalent": true,
+          "statevector_equivalent": null,
+          "trusted_in_coq": false,
+          "details": "Unverified Python check passed (trusted_in_coq=False)."
+        },
+        "exact_target_width_match": true
+      },
+      {
+        "label": "w=12",
+        "source": "a = 0..1024; b = 0..1024; return a + b;",
+        "target_width": 12,
+        "range_stop": 1024,
+        "observed_widths": [
+          12,
+          11,
+          12
+        ],
+        "max_width": 12,
+        "pool_qubits": 23,
+        "release_count": 0,
+        "elaborate_ms": 8.613,
+        "opt_vdist_ms": 23.708,
+        "opt_vreg_ms": 24.282,
+        "spec_compiler_opt_ms": 47.99,
+        "certify_reg_ms": 10.026,
+        "certify_reg_peak_rss_kb": 5988,
+        "certify_reg_rss_method": "usr_bin_time_v",
+        "certify_reg_certified": true,
+        "emit_circuit_ms": 6.985,
+        "certify_circuit_ms": 13.258,
+        "certify_circuit_peak_rss_kb": 6732,
+        "certify_circuit_certified": true,
+        "circuit_0": {
+          "qubits": 36,
+          "total_gates": 112,
+          "two_qubit_gates": 92,
+          "t_gates": 154,
+          "depth": 60,
+          "measurements": 12,
+          "ops": {
+            "ccx": 22,
+            "cx": 70,
+            "h": 20,
+            "measure": 12
+          }
+        },
+        "pyzx_opt": {
+          "status": "skipped_cap",
+          "reason": "qubits (36) exceeds PyZX opt cap (20)"
+        },
+        "pyzx_equiv": {
+          "status": "skipped_cap",
+          "reason": "qubits (36) exceeds PyZX opt cap (20)"
+        },
+        "exact_target_width_match": true
+      },
+      {
+        "label": "w=24",
+        "source": "a = 0..4194304; b = 0..4194304; return a + b;",
+        "target_width": 24,
+        "range_stop": 4194304,
+        "observed_widths": [
+          24,
+          23,
+          24
+        ],
+        "max_width": 24,
+        "pool_qubits": 47,
+        "release_count": 0,
+        "elaborate_ms": 7.755,
+        "opt_vdist_ms": 23.939,
+        "opt_vreg_ms": 27.099,
+        "spec_compiler_opt_ms": 51.038,
+        "certify_reg_ms": 10.629,
+        "certify_reg_peak_rss_kb": 5904,
+        "certify_reg_rss_method": "usr_bin_time_v",
+        "certify_reg_certified": true,
+        "emit_circuit_ms": 8.5,
+        "certify_circuit_ms": 13.989,
+        "certify_circuit_peak_rss_kb": 7288,
+        "certify_circuit_certified": true,
+        "circuit_0": {
+          "qubits": 72,
+          "total_gates": 232,
+          "two_qubit_gates": 188,
+          "t_gates": 322,
+          "depth": 120,
+          "measurements": 24,
+          "ops": {
+            "ccx": 46,
+            "cx": 142,
+            "h": 44,
+            "measure": 24
+          }
+        },
+        "pyzx_opt": {
+          "status": "skipped_cap",
+          "reason": "qubits (72) exceeds PyZX opt cap (20)"
+        },
+        "pyzx_equiv": {
+          "status": "skipped_cap",
+          "reason": "qubits (72) exceeds PyZX opt cap (20)"
+        },
+        "exact_target_width_match": true
+      },
+      {
+        "label": "w=32",
+        "source": "a = 0..1073741824; b = 0..1073741824; return a + b;",
+        "target_width": 32,
+        "range_stop": 1073741824,
+        "observed_widths": [
+          32,
+          31,
+          32
+        ],
+        "max_width": 32,
+        "pool_qubits": 63,
+        "release_count": 0,
+        "elaborate_ms": 8.77,
+        "opt_vdist_ms": 24.633,
+        "opt_vreg_ms": 22.197,
+        "spec_compiler_opt_ms": 46.83,
+        "certify_reg_ms": 11.146,
+        "certify_reg_peak_rss_kb": 6144,
+        "certify_reg_rss_method": "usr_bin_time_v",
+        "certify_reg_certified": true,
+        "emit_circuit_ms": 9.184,
+        "certify_circuit_ms": 13.247,
+        "certify_circuit_peak_rss_kb": 7796,
+        "certify_circuit_certified": true,
+        "circuit_0": {
+          "qubits": 96,
+          "total_gates": 312,
+          "two_qubit_gates": 252,
+          "t_gates": 434,
+          "depth": 160,
+          "measurements": 32,
+          "ops": {
+            "ccx": 62,
+            "cx": 190,
+            "h": 60,
+            "measure": 32
+          }
+        },
+        "pyzx_opt": {
+          "status": "skipped_cap",
+          "reason": "qubits (96) exceeds PyZX opt cap (20)"
+        },
+        "pyzx_equiv": {
+          "status": "skipped_cap",
+          "reason": "qubits (96) exceeds PyZX opt cap (20)"
+        },
+        "exact_target_width_match": true
+      },
+      {
+        "label": "w=48",
+        "source": "a = 0..70368744177664; b = 0..70368744177664; return a + b;",
+        "target_width": 48,
+        "range_stop": 70368744177664,
+        "observed_widths": [
+          48,
+          47,
+          48
+        ],
+        "max_width": 48,
+        "pool_qubits": 95,
+        "release_count": 0,
+        "elaborate_ms": 7.311,
+        "opt_vdist_ms": 24.668,
+        "opt_vreg_ms": 24.439,
+        "spec_compiler_opt_ms": 49.106,
+        "certify_reg_ms": 11.694,
+        "certify_reg_peak_rss_kb": 6080,
+        "certify_reg_rss_method": "usr_bin_time_v",
+        "certify_reg_certified": true,
+        "emit_circuit_ms": 9.385,
+        "certify_circuit_ms": 14.741,
+        "certify_circuit_peak_rss_kb": 8788,
+        "certify_circuit_certified": true,
+        "circuit_0": {
+          "qubits": 144,
+          "total_gates": 472,
+          "two_qubit_gates": 380,
+          "t_gates": 658,
+          "depth": 240,
+          "measurements": 48,
+          "ops": {
+            "ccx": 94,
+            "cx": 286,
+            "h": 92,
+            "measure": 48
+          }
+        },
+        "pyzx_opt": {
+          "status": "skipped_cap",
+          "reason": "qubits (144) exceeds PyZX opt cap (20)"
+        },
+        "pyzx_equiv": {
+          "status": "skipped_cap",
+          "reason": "qubits (144) exceeds PyZX opt cap (20)"
+        },
+        "exact_target_width_match": true
+      },
+      {
+        "label": "w=60",
+        "source": "a = 0..288230376151711744; b = 0..288230376151711744; return a + b;",
+        "target_width": 60,
+        "range_stop": 288230376151711744,
+        "observed_widths": [
+          60,
+          59,
+          60
+        ],
+        "max_width": 60,
+        "pool_qubits": 119,
+        "release_count": 0,
+        "elaborate_ms": 8.161,
+        "opt_vdist_ms": 26.782,
+        "opt_vreg_ms": 23.891,
+        "spec_compiler_opt_ms": 50.673,
+        "certify_reg_ms": 11.508,
+        "certify_reg_peak_rss_kb": 6076,
+        "certify_reg_rss_method": "usr_bin_time_v",
+        "certify_reg_certified": true,
+        "emit_circuit_ms": 10.749,
+        "certify_circuit_ms": 16.257,
+        "certify_circuit_peak_rss_kb": 9564,
+        "certify_circuit_certified": true,
+        "circuit_0": {
+          "qubits": 180,
+          "total_gates": 592,
+          "two_qubit_gates": 476,
+          "t_gates": 826,
+          "depth": 300,
+          "measurements": 60,
+          "ops": {
+            "ccx": 118,
+            "cx": 358,
+            "h": 116,
+            "measure": 60
+          }
+        },
+        "pyzx_opt": {
+          "status": "skipped_cap",
+          "reason": "qubits (180) exceeds PyZX opt cap (20)"
+        },
+        "pyzx_equiv": {
+          "status": "skipped_cap",
+          "reason": "qubits (180) exceeds PyZX opt cap (20)"
+        },
+        "exact_target_width_match": true
+      }
+    ],
+    "depth_sweep": [
+      {
+        "label": "d=1",
+        "source": "a0 = 0..2; a1 = 0..2; t0 = a0 + a1; return t0;",
+        "depth_additions": 1,
+        "num_inputs": 2,
+        "observed_widths": [
+          3,
+          2,
+          3
+        ],
+        "max_width": 3,
+        "pool_qubits": 5,
+        "release_count": 0,
+        "elaborate_ms": 7.977,
+        "opt_vdist_ms": 25.441,
+        "opt_vreg_ms": 25.515,
+        "spec_compiler_opt_ms": 50.956,
+        "certify_reg_ms": 11.517,
+        "certify_reg_peak_rss_kb": 6160,
+        "certify_reg_rss_method": "usr_bin_time_v",
+        "certify_reg_certified": true,
+        "emit_circuit_ms": 6.891,
+        "certify_circuit_ms": 10.952,
+        "certify_circuit_peak_rss_kb": 6324,
+        "certify_circuit_certified": true,
+        "circuit_0": {
+          "qubits": 9,
+          "total_gates": 22,
+          "two_qubit_gates": 20,
+          "t_gates": 28,
+          "depth": 15,
+          "measurements": 3,
+          "ops": {
+            "ccx": 4,
+            "cx": 16,
+            "h": 2,
+            "measure": 3
+          }
+        },
+        "pyzx_opt": {
+          "status": "ok",
+          "wall_ms": 62.278,
+          "trusted_in_coq": false,
+          "metrics_after": {
+            "qubits": 9,
+            "total_gates": 76,
+            "two_qubit_gates": 49,
+            "t_gates": 16,
+            "depth": 46,
+            "measurements": 3,
+            "ops": {
+              "cx": 36,
+              "cz": 13,
+              "h": 10,
+              "measure": 3,
+              "rz": 17
+            }
+          }
+        },
+        "pyzx_equiv": {
+          "status": "ok",
+          "wall_ms": 117.824,
+          "equivalent": true,
+          "method": "pyzx_full_reduce+qiskit_statevector",
+          "zx_equivalent": true,
+          "statevector_equivalent": true,
+          "trusted_in_coq": false,
+          "details": "Unverified Python check passed (trusted_in_coq=False)."
+        }
+      },
+      {
+        "label": "d=2",
+        "source": "a0 = 0..2; a1 = 0..2; a2 = 0..2; t0 = a0 + a1; t1 = t0 + a2; return t1;",
+        "depth_additions": 2,
+        "num_inputs": 3,
+        "observed_widths": [
+          3,
+          2,
+          2,
+          3,
+          3
+        ],
+        "max_width": 3,
+        "pool_qubits": 7,
+        "release_count": 0,
+        "elaborate_ms": 8.785,
+        "opt_vdist_ms": 25.842,
+        "opt_vreg_ms": 23.961,
+        "spec_compiler_opt_ms": 49.803,
+        "certify_reg_ms": 12.101,
+        "certify_reg_peak_rss_kb": 6148,
+        "certify_reg_rss_method": "usr_bin_time_v",
+        "certify_reg_certified": true,
+        "emit_circuit_ms": 8.205,
+        "certify_circuit_ms": 11.433,
+        "certify_circuit_peak_rss_kb": 6636,
+        "certify_circuit_certified": true,
+        "circuit_0": {
+          "qubits": 11,
+          "total_gates": 43,
+          "two_qubit_gates": 40,
+          "t_gates": 56,
+          "depth": 28,
+          "measurements": 3,
+          "ops": {
+            "ccx": 8,
+            "cx": 32,
+            "h": 3,
+            "measure": 3
+          }
+        },
+        "pyzx_opt": {
+          "status": "ok",
+          "wall_ms": 192.001,
+          "trusted_in_coq": false,
+          "metrics_after": {
+            "qubits": 11,
+            "total_gates": 136,
+            "two_qubit_gates": 88,
+            "t_gates": 24,
+            "depth": 81,
+            "measurements": 3,
+            "ops": {
+              "cx": 72,
+              "cz": 16,
+              "h": 13,
+              "measure": 3,
+              "rz": 34,
+              "z": 1
+            }
+          }
+        },
+        "pyzx_equiv": {
+          "status": "ok",
+          "wall_ms": 353.114,
+          "equivalent": true,
+          "method": "pyzx_full_reduce+qiskit_statevector",
+          "zx_equivalent": true,
+          "statevector_equivalent": true,
+          "trusted_in_coq": false,
+          "details": "Unverified Python check passed (trusted_in_coq=False)."
+        }
+      },
+      {
+        "label": "d=4",
+        "source": "a0 = 0..2; a1 = 0..2; a2 = 0..2; a3 = 0..2; a4 = 0..2; t0 = a0 + a1; t1 = t0 + a2; t2 = t1 + a3; t3 = t2 + a4; return t3;",
+        "depth_additions": 4,
+        "num_inputs": 5,
+        "observed_widths": [
+          4,
+          2,
+          2,
+          2,
+          2,
+          4,
+          4,
+          4,
+          4
+        ],
+        "max_width": 4,
+        "pool_qubits": 12,
+        "release_count": 0,
+        "elaborate_ms": 8.53,
+        "opt_vdist_ms": 24.203,
+        "opt_vreg_ms": 23.209,
+        "spec_compiler_opt_ms": 47.412,
+        "certify_reg_ms": 12.159,
+        "certify_reg_peak_rss_kb": 6824,
+        "certify_reg_rss_method": "usr_bin_time_v",
+        "certify_reg_certified": true,
+        "emit_circuit_ms": 7.629,
+        "certify_circuit_ms": 12.956,
+        "certify_circuit_peak_rss_kb": 7716,
+        "certify_circuit_certified": true,
+        "circuit_0": {
+          "qubits": 17,
+          "total_gates": 117,
+          "two_qubit_gates": 112,
+          "t_gates": 168,
+          "depth": 74,
+          "measurements": 4,
+          "ops": {
+            "ccx": 24,
+            "cx": 88,
+            "h": 5,
+            "measure": 4
+          }
+        },
+        "pyzx_opt": {
+          "status": "ok",
+          "wall_ms": 1406.354,
+          "trusted_in_coq": false,
+          "metrics_after": {
+            "qubits": 17,
+            "total_gates": 431,
+            "two_qubit_gates": 306,
+            "t_gates": 70,
+            "depth": 249,
+            "measurements": 4,
+            "ops": {
+              "cx": 236,
+              "cz": 70,
+              "h": 29,
+              "measure": 4,
+              "rz": 94,
+              "x": 1,
+              "z": 1
+            }
+          }
+        },
+        "pyzx_equiv": {
+          "status": "ok",
+          "wall_ms": 3932.104,
+          "equivalent": true,
+          "method": "pyzx_full_reduce",
+          "zx_equivalent": true,
+          "statevector_equivalent": null,
+          "trusted_in_coq": false,
+          "details": "Unverified Python check passed (trusted_in_coq=False)."
+        }
+      },
+      {
+        "label": "d=8",
+        "source": "a0 = 0..2; a1 = 0..2; a2 = 0..2; a3 = 0..2; a4 = 0..2; a5 = 0..2; a6 = 0..2; a7 = 0..2; a8 = 0..2; t0 = a0 + a1; t1 = t0 + a2; t2 = t1 + a3; t3 = t2 + a4; t4 = t3 + a5; t5 = t4 + a6; t6 = t5 + a7; t7 = t6 + a8; return t7;",
+        "depth_additions": 8,
+        "num_inputs": 9,
+        "observed_widths": [
+          5,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ],
+        "max_width": 5,
+        "pool_qubits": 21,
+        "release_count": 0,
+        "elaborate_ms": 10.805,
+        "opt_vdist_ms": 24.696,
+        "opt_vreg_ms": 25.123,
+        "spec_compiler_opt_ms": 49.819,
+        "certify_reg_ms": 14.086,
+        "certify_reg_peak_rss_kb": 7904,
+        "certify_reg_rss_method": "usr_bin_time_v",
+        "certify_reg_certified": true,
+        "emit_circuit_ms": 9.836,
+        "certify_circuit_ms": 17.64,
+        "certify_circuit_peak_rss_kb": 9628,
+        "certify_circuit_certified": true,
+        "circuit_0": {
+          "qubits": 27,
+          "total_gates": 297,
+          "two_qubit_gates": 288,
+          "t_gates": 448,
+          "depth": 186,
+          "measurements": 5,
+          "ops": {
+            "ccx": 64,
+            "cx": 224,
+            "h": 9,
+            "measure": 5
+          }
+        },
+        "pyzx_opt": {
+          "status": "skipped_cap",
+          "reason": "qubits (27) exceeds PyZX opt cap (20)"
+        },
+        "pyzx_equiv": {
+          "status": "skipped_cap",
+          "reason": "qubits (27) exceeds PyZX opt cap (20)"
+        }
+      }
+    ]
+  },
+  "e2": {
+    "config": {
+      "pre_off_passes": [
+        "mem2reg",
+        "resolve-vdist-instances"
+      ],
+      "pre_off_strategy": "lazy",
+      "pre_on_passes": [
+        "mem2reg",
+        "sccp",
+        "vdist-rewrites",
+        "cse",
+        "canonicalize",
+        "resolve-vdist-instances"
+      ],
+      "pre_on_strategy": "eager",
+      "notes": "mem2reg and resolve-vdist-instances remain enabled in pre_off because they are structurally required to lower memref slots and vdist.instance before vdist-to-vreg. pre_on adds sccp, vdist-rewrites, cse, canonicalize, and eager vreg.release scheduling."
+    },
+    "benchmarks": [
+      {
+        "name": "release_temp_chain_active",
+        "family": "vreg.release early uncomputation (active temporary chain)",
+        "source": "a = 0..2; t1 = a + 1; t2 = t1 + 1; t3 = t2 * 2; d = 0..2; return (t3 + d) + a;",
+        "note": "Exercises vreg.release under eager scheduling plus constant combining (a+1)+1 -> a+2.",
+        "cells": {
+          "pre_off_pyzx_off": {
+            "pre_opts": false,
+            "pyzx_opt": false,
+            "passes": [
+              "mem2reg",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=lazy}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 15,
+            "release_count": 0,
+            "widths": [
+              2,
+              3,
+              3,
+              3,
+              3,
+              5,
+              2,
+              5,
+              5
+            ],
+            "qubits": 21,
+            "total_gates": 272,
+            "two_qubit_gates": 266,
+            "t_gates": 658,
+            "depth": 184,
+            "compile_ms": 68.776,
+            "certify_circuit_ms": 12.832,
+            "pyzx_opt_ms": 0.0,
+            "pyzx_equiv_ms": 0.0,
+            "total_ms": 81.608,
+            "certified": true,
+            "equiv_status": "not_applicable",
+            "equiv_ok": true,
+            "equiv_method": "circuit_0_exact"
+          },
+          "pre_off_pyzx_on": {
+            "pre_opts": false,
+            "pyzx_opt": true,
+            "status": "skipped_cap",
+            "reason": "qubits (21) exceeds PyZX opt cap (20)",
+            "pool_qubits": 15,
+            "release_count": 0,
+            "qubits": 21,
+            "certified": true,
+            "equiv_status": "skipped_cap",
+            "equiv_ok": null
+          },
+          "pre_on_pyzx_off": {
+            "pre_opts": true,
+            "pyzx_opt": false,
+            "passes": [
+              "mem2reg",
+              "sccp",
+              "vdist-rewrites",
+              "cse",
+              "canonicalize",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=eager}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 13,
+            "release_count": 2,
+            "widths": [
+              3,
+              2,
+              3,
+              5,
+              2,
+              5,
+              5
+            ],
+            "qubits": 19,
+            "total_gates": 270,
+            "two_qubit_gates": 266,
+            "t_gates": 658,
+            "depth": 185,
+            "compile_ms": 65.445,
+            "certify_circuit_ms": 12.491,
+            "pyzx_opt_ms": 0.0,
+            "pyzx_equiv_ms": 0.0,
+            "total_ms": 77.936,
+            "certified": true,
+            "equiv_status": "not_applicable",
+            "equiv_ok": true,
+            "equiv_method": "circuit_0_exact"
+          },
+          "pre_on_pyzx_on": {
+            "pre_opts": true,
+            "pyzx_opt": true,
+            "passes": [
+              "mem2reg",
+              "sccp",
+              "vdist-rewrites",
+              "cse",
+              "canonicalize",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=eager}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 13,
+            "release_count": 2,
+            "widths": [
+              3,
+              2,
+              3,
+              5,
+              2,
+              5,
+              5
+            ],
+            "qubits": 19,
+            "total_gates": 1372,
+            "two_qubit_gates": 926,
+            "t_gates": 274,
+            "depth": 825,
+            "compile_ms": 65.445,
+            "certify_circuit_ms": 12.491,
+            "pyzx_opt_ms": 18765.589,
+            "pyzx_equiv_ms": 86962.567,
+            "total_ms": 105806.092,
+            "certified": true,
+            "equiv_status": "ok",
+            "equiv_ok": true,
+            "equiv_method": "pyzx_full_reduce",
+            "delta_vs_pyzx_off": {
+              "qubits": 0,
+              "total_gates": 1102,
+              "two_qubit_gates": 660,
+              "t_gates": -384,
+              "depth": 640
+            },
+            "pyzx_regressions": [
+              "total_gates",
+              "two_qubit_gates",
+              "depth"
+            ]
+          }
+        }
+      },
+      {
+        "name": "release_temp_chain_inplace_fusion",
+        "family": "vreg.release early uncomputation (in-place fused chain)",
+        "source": "a = 0..2; b = 0..2; c = 0..2; t1 = a + b; t2 = t1 + c; return t2 + a;",
+        "note": "Even with pre-opts OFF, vdist-to-vreg fuses t1, t2, and t2+a in-place onto b (0 releases emitted).",
+        "cells": {
+          "pre_off_pyzx_off": {
+            "pre_opts": false,
+            "pyzx_opt": false,
+            "passes": [
+              "mem2reg",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=lazy}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 8,
+            "release_count": 0,
+            "widths": [
+              2,
+              4,
+              2,
+              4,
+              4,
+              4
+            ],
+            "qubits": 13,
+            "total_gates": 87,
+            "two_qubit_gates": 84,
+            "t_gates": 126,
+            "depth": 56,
+            "compile_ms": 65.791,
+            "certify_circuit_ms": 10.174,
+            "pyzx_opt_ms": 0.0,
+            "pyzx_equiv_ms": 0.0,
+            "total_ms": 75.965,
+            "certified": true,
+            "equiv_status": "not_applicable",
+            "equiv_ok": true,
+            "equiv_method": "circuit_0_exact"
+          },
+          "pre_off_pyzx_on": {
+            "pre_opts": false,
+            "pyzx_opt": true,
+            "passes": [
+              "mem2reg",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=lazy}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 8,
+            "release_count": 0,
+            "widths": [
+              2,
+              4,
+              2,
+              4,
+              4,
+              4
+            ],
+            "qubits": 13,
+            "total_gates": 263,
+            "two_qubit_gates": 167,
+            "t_gates": 56,
+            "depth": 178,
+            "compile_ms": 65.791,
+            "certify_circuit_ms": 10.174,
+            "pyzx_opt_ms": 674.289,
+            "pyzx_equiv_ms": 1887.946,
+            "total_ms": 2638.2,
+            "certified": true,
+            "equiv_status": "ok",
+            "equiv_ok": true,
+            "equiv_method": "pyzx_full_reduce+qiskit_statevector",
+            "delta_vs_pyzx_off": {
+              "qubits": 0,
+              "total_gates": 176,
+              "two_qubit_gates": 83,
+              "t_gates": -70,
+              "depth": 122
+            },
+            "pyzx_regressions": [
+              "total_gates",
+              "two_qubit_gates",
+              "depth"
+            ]
+          },
+          "pre_on_pyzx_off": {
+            "pre_opts": true,
+            "pyzx_opt": false,
+            "passes": [
+              "mem2reg",
+              "sccp",
+              "vdist-rewrites",
+              "cse",
+              "canonicalize",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=eager}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 8,
+            "release_count": 0,
+            "widths": [
+              2,
+              4,
+              2,
+              4,
+              4,
+              4
+            ],
+            "qubits": 13,
+            "total_gates": 87,
+            "two_qubit_gates": 84,
+            "t_gates": 126,
+            "depth": 56,
+            "compile_ms": 68.881,
+            "certify_circuit_ms": 10.799,
+            "pyzx_opt_ms": 0.0,
+            "pyzx_equiv_ms": 0.0,
+            "total_ms": 79.68,
+            "certified": true,
+            "equiv_status": "not_applicable",
+            "equiv_ok": true,
+            "equiv_method": "circuit_0_exact"
+          },
+          "pre_on_pyzx_on": {
+            "pre_opts": true,
+            "pyzx_opt": true,
+            "passes": [
+              "mem2reg",
+              "sccp",
+              "vdist-rewrites",
+              "cse",
+              "canonicalize",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=eager}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 8,
+            "release_count": 0,
+            "widths": [
+              2,
+              4,
+              2,
+              4,
+              4,
+              4
+            ],
+            "qubits": 13,
+            "total_gates": 263,
+            "two_qubit_gates": 167,
+            "t_gates": 56,
+            "depth": 178,
+            "compile_ms": 68.881,
+            "certify_circuit_ms": 10.799,
+            "pyzx_opt_ms": 664.491,
+            "pyzx_equiv_ms": 1888.984,
+            "total_ms": 2633.155,
+            "certified": true,
+            "equiv_status": "ok",
+            "equiv_ok": true,
+            "equiv_method": "pyzx_full_reduce+qiskit_statevector",
+            "delta_vs_pyzx_off": {
+              "qubits": 0,
+              "total_gates": 176,
+              "two_qubit_gates": 83,
+              "t_gates": -70,
+              "depth": 122
+            },
+            "pyzx_regressions": [
+              "total_gates",
+              "two_qubit_gates",
+              "depth"
+            ]
+          }
+        }
+      },
+      {
+        "name": "indep_draw",
+        "family": "<expr> independent draw",
+        "source": "a = 0..4; b = <0..4>; return a + b;",
+        "note": "Explicit re-preparation yields two independent uniform 0..4 wires (triangular sum on 0..6).",
+        "cells": {
+          "pre_off_pyzx_off": {
+            "pre_opts": false,
+            "pyzx_opt": false,
+            "passes": [
+              "mem2reg",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=lazy}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 7,
+            "release_count": 0,
+            "widths": [
+              4,
+              3,
+              4
+            ],
+            "qubits": 12,
+            "total_gates": 32,
+            "two_qubit_gates": 28,
+            "t_gates": 42,
+            "depth": 20,
+            "compile_ms": 68.176,
+            "certify_circuit_ms": 9.466,
+            "pyzx_opt_ms": 0.0,
+            "pyzx_equiv_ms": 0.0,
+            "total_ms": 77.642,
+            "certified": true,
+            "equiv_status": "not_applicable",
+            "equiv_ok": true,
+            "equiv_method": "circuit_0_exact"
+          },
+          "pre_off_pyzx_on": {
+            "pre_opts": false,
+            "pyzx_opt": true,
+            "passes": [
+              "mem2reg",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=lazy}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 7,
+            "release_count": 0,
+            "widths": [
+              4,
+              3,
+              4
+            ],
+            "qubits": 12,
+            "total_gates": 127,
+            "two_qubit_gates": 81,
+            "t_gates": 24,
+            "depth": 75,
+            "compile_ms": 68.176,
+            "certify_circuit_ms": 9.466,
+            "pyzx_opt_ms": 93.62,
+            "pyzx_equiv_ms": 226.386,
+            "total_ms": 397.648,
+            "certified": true,
+            "equiv_status": "ok",
+            "equiv_ok": true,
+            "equiv_method": "pyzx_full_reduce+qiskit_statevector",
+            "delta_vs_pyzx_off": {
+              "qubits": 0,
+              "total_gates": 95,
+              "two_qubit_gates": 53,
+              "t_gates": -18,
+              "depth": 55
+            },
+            "pyzx_regressions": [
+              "total_gates",
+              "two_qubit_gates",
+              "depth"
+            ]
+          },
+          "pre_on_pyzx_off": {
+            "pre_opts": true,
+            "pyzx_opt": false,
+            "passes": [
+              "mem2reg",
+              "sccp",
+              "vdist-rewrites",
+              "cse",
+              "canonicalize",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=eager}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 7,
+            "release_count": 0,
+            "widths": [
+              4,
+              3,
+              4
+            ],
+            "qubits": 12,
+            "total_gates": 32,
+            "two_qubit_gates": 28,
+            "t_gates": 42,
+            "depth": 20,
+            "compile_ms": 66.004,
+            "certify_circuit_ms": 9.076,
+            "pyzx_opt_ms": 0.0,
+            "pyzx_equiv_ms": 0.0,
+            "total_ms": 75.08,
+            "certified": true,
+            "equiv_status": "not_applicable",
+            "equiv_ok": true,
+            "equiv_method": "circuit_0_exact"
+          },
+          "pre_on_pyzx_on": {
+            "pre_opts": true,
+            "pyzx_opt": true,
+            "passes": [
+              "mem2reg",
+              "sccp",
+              "vdist-rewrites",
+              "cse",
+              "canonicalize",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=eager}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 7,
+            "release_count": 0,
+            "widths": [
+              4,
+              3,
+              4
+            ],
+            "qubits": 12,
+            "total_gates": 127,
+            "two_qubit_gates": 81,
+            "t_gates": 24,
+            "depth": 75,
+            "compile_ms": 66.004,
+            "certify_circuit_ms": 9.076,
+            "pyzx_opt_ms": 94.243,
+            "pyzx_equiv_ms": 224.916,
+            "total_ms": 394.239,
+            "certified": true,
+            "equiv_status": "ok",
+            "equiv_ok": true,
+            "equiv_method": "pyzx_full_reduce+qiskit_statevector",
+            "delta_vs_pyzx_off": {
+              "qubits": 0,
+              "total_gates": 95,
+              "two_qubit_gates": 53,
+              "t_gates": -18,
+              "depth": 55
+            },
+            "pyzx_regressions": [
+              "total_gates",
+              "two_qubit_gates",
+              "depth"
+            ]
+          }
+        }
+      },
+      {
+        "name": "shared_correlation",
+        "family": "Shared correlation (b = a)",
+        "source": "a = 0..4; b = a; return a + b;",
+        "note": "Aliased assignment forces out-of-place vreg.add (lhs == rhs) and uniform sum on {0, 2, 4, 6}.",
+        "cells": {
+          "pre_off_pyzx_off": {
+            "pre_opts": false,
+            "pyzx_opt": false,
+            "passes": [
+              "mem2reg",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=lazy}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 7,
+            "release_count": 0,
+            "widths": [
+              3,
+              4
+            ],
+            "qubits": 12,
+            "total_gates": 34,
+            "two_qubit_gates": 32,
+            "t_gates": 42,
+            "depth": 21,
+            "compile_ms": 66.653,
+            "certify_circuit_ms": 8.708,
+            "pyzx_opt_ms": 0.0,
+            "pyzx_equiv_ms": 0.0,
+            "total_ms": 75.361,
+            "certified": true,
+            "equiv_status": "not_applicable",
+            "equiv_ok": true,
+            "equiv_method": "circuit_0_exact"
+          },
+          "pre_off_pyzx_on": {
+            "pre_opts": false,
+            "pyzx_opt": true,
+            "passes": [
+              "mem2reg",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=lazy}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 7,
+            "release_count": 0,
+            "widths": [
+              3,
+              4
+            ],
+            "qubits": 12,
+            "total_gates": 130,
+            "two_qubit_gates": 79,
+            "t_gates": 24,
+            "depth": 77,
+            "compile_ms": 66.653,
+            "certify_circuit_ms": 8.708,
+            "pyzx_opt_ms": 99.032,
+            "pyzx_equiv_ms": 243.648,
+            "total_ms": 418.041,
+            "certified": true,
+            "equiv_status": "ok",
+            "equiv_ok": true,
+            "equiv_method": "pyzx_full_reduce+qiskit_statevector",
+            "delta_vs_pyzx_off": {
+              "qubits": 0,
+              "total_gates": 96,
+              "two_qubit_gates": 47,
+              "t_gates": -18,
+              "depth": 56
+            },
+            "pyzx_regressions": [
+              "total_gates",
+              "two_qubit_gates",
+              "depth"
+            ]
+          },
+          "pre_on_pyzx_off": {
+            "pre_opts": true,
+            "pyzx_opt": false,
+            "passes": [
+              "mem2reg",
+              "sccp",
+              "vdist-rewrites",
+              "cse",
+              "canonicalize",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=eager}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 7,
+            "release_count": 0,
+            "widths": [
+              3,
+              4
+            ],
+            "qubits": 12,
+            "total_gates": 34,
+            "two_qubit_gates": 32,
+            "t_gates": 42,
+            "depth": 21,
+            "compile_ms": 64.365,
+            "certify_circuit_ms": 9.538,
+            "pyzx_opt_ms": 0.0,
+            "pyzx_equiv_ms": 0.0,
+            "total_ms": 73.903,
+            "certified": true,
+            "equiv_status": "not_applicable",
+            "equiv_ok": true,
+            "equiv_method": "circuit_0_exact"
+          },
+          "pre_on_pyzx_on": {
+            "pre_opts": true,
+            "pyzx_opt": true,
+            "passes": [
+              "mem2reg",
+              "sccp",
+              "vdist-rewrites",
+              "cse",
+              "canonicalize",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=eager}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 7,
+            "release_count": 0,
+            "widths": [
+              3,
+              4
+            ],
+            "qubits": 12,
+            "total_gates": 130,
+            "two_qubit_gates": 79,
+            "t_gates": 24,
+            "depth": 77,
+            "compile_ms": 64.365,
+            "certify_circuit_ms": 9.538,
+            "pyzx_opt_ms": 99.352,
+            "pyzx_equiv_ms": 245.564,
+            "total_ms": 418.819,
+            "certified": true,
+            "equiv_status": "ok",
+            "equiv_ok": true,
+            "equiv_method": "pyzx_full_reduce+qiskit_statevector",
+            "delta_vs_pyzx_off": {
+              "qubits": 0,
+              "total_gates": 96,
+              "two_qubit_gates": 47,
+              "t_gates": -18,
+              "depth": 56
+            },
+            "pyzx_regressions": [
+              "total_gates",
+              "two_qubit_gates",
+              "depth"
+            ]
+          }
+        }
+      },
+      {
+        "name": "alg_identity_comm_cse",
+        "family": "Algebraic identity & commutative CSE",
+        "source": "a = 0..4; b = 0..4; return (a + 0) * 1 + (a + b) - (b + a);",
+        "note": "Combines vdist-rewrites identity elimination with Commutative CSE on (a+b) and (b+a).",
+        "cells": {
+          "pre_off_pyzx_off": {
+            "pre_opts": false,
+            "pyzx_opt": false,
+            "passes": [
+              "mem2reg",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=lazy}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 21,
+            "release_count": 0,
+            "widths": [
+              3,
+              4,
+              3,
+              3,
+              2,
+              5,
+              4,
+              5,
+              4,
+              5
+            ],
+            "qubits": 27,
+            "total_gates": 303,
+            "two_qubit_gates": 298,
+            "t_gates": 714,
+            "depth": 204,
+            "compile_ms": 67.934,
+            "certify_circuit_ms": 12.073,
+            "pyzx_opt_ms": 0.0,
+            "pyzx_equiv_ms": 0.0,
+            "total_ms": 80.007,
+            "certified": true,
+            "equiv_status": "not_applicable",
+            "equiv_ok": true,
+            "equiv_method": "circuit_0_exact"
+          },
+          "pre_off_pyzx_on": {
+            "pre_opts": false,
+            "pyzx_opt": true,
+            "status": "skipped_cap",
+            "reason": "qubits (27) exceeds PyZX opt cap (20)",
+            "pool_qubits": 21,
+            "release_count": 0,
+            "qubits": 27,
+            "certified": true,
+            "equiv_status": "skipped_cap",
+            "equiv_ok": null
+          },
+          "pre_on_pyzx_off": {
+            "pre_opts": true,
+            "pyzx_opt": false,
+            "passes": [
+              "mem2reg",
+              "sccp",
+              "vdist-rewrites",
+              "cse",
+              "canonicalize",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=eager}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 9,
+            "release_count": 0,
+            "widths": [
+              5,
+              4,
+              4,
+              5,
+              5
+            ],
+            "qubits": 15,
+            "total_gates": 104,
+            "two_qubit_gates": 100,
+            "t_gates": 154,
+            "depth": 65,
+            "compile_ms": 65.553,
+            "certify_circuit_ms": 10.638,
+            "pyzx_opt_ms": 0.0,
+            "pyzx_equiv_ms": 0.0,
+            "total_ms": 76.191,
+            "certified": true,
+            "equiv_status": "not_applicable",
+            "equiv_ok": true,
+            "equiv_method": "circuit_0_exact"
+          },
+          "pre_on_pyzx_on": {
+            "pre_opts": true,
+            "pyzx_opt": true,
+            "passes": [
+              "mem2reg",
+              "sccp",
+              "vdist-rewrites",
+              "cse",
+              "canonicalize",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=eager}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 9,
+            "release_count": 0,
+            "widths": [
+              5,
+              4,
+              4,
+              5,
+              5
+            ],
+            "qubits": 15,
+            "total_gates": 125,
+            "two_qubit_gates": 81,
+            "t_gates": 24,
+            "depth": 71,
+            "compile_ms": 65.553,
+            "certify_circuit_ms": 10.638,
+            "pyzx_opt_ms": 619.014,
+            "pyzx_equiv_ms": 698.495,
+            "total_ms": 1393.7,
+            "certified": true,
+            "equiv_status": "ok",
+            "equiv_ok": true,
+            "equiv_method": "pyzx_full_reduce",
+            "delta_vs_pyzx_off": {
+              "qubits": 0,
+              "total_gates": 21,
+              "two_qubit_gates": -19,
+              "t_gates": -130,
+              "depth": 6
+            },
+            "pyzx_regressions": [
+              "total_gates",
+              "depth"
+            ]
+          }
+        }
+      },
+      {
+        "name": "interval_narrowing",
+        "family": "Minimal interval bitwidth narrowing",
+        "source": "a = 0..2; b = 0..2; return (a + 0) + (b + 0);",
+        "note": "spec-compiler-opt always computes minimal in_sbits w even with pre-opts OFF; compared below against a certified synthetic wider (8,7)-bit vreg IR.",
+        "cells": {
+          "pre_off_pyzx_off": {
+            "pre_opts": false,
+            "pyzx_opt": false,
+            "passes": [
+              "mem2reg",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=lazy}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 5,
+            "release_count": 0,
+            "widths": [
+              3,
+              2,
+              3,
+              2,
+              3
+            ],
+            "qubits": 9,
+            "total_gates": 22,
+            "two_qubit_gates": 20,
+            "t_gates": 28,
+            "depth": 15,
+            "compile_ms": 66.503,
+            "certify_circuit_ms": 8.846,
+            "pyzx_opt_ms": 0.0,
+            "pyzx_equiv_ms": 0.0,
+            "total_ms": 75.349,
+            "certified": true,
+            "equiv_status": "not_applicable",
+            "equiv_ok": true,
+            "equiv_method": "circuit_0_exact"
+          },
+          "pre_off_pyzx_on": {
+            "pre_opts": false,
+            "pyzx_opt": true,
+            "passes": [
+              "mem2reg",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=lazy}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 5,
+            "release_count": 0,
+            "widths": [
+              3,
+              2,
+              3,
+              2,
+              3
+            ],
+            "qubits": 9,
+            "total_gates": 76,
+            "two_qubit_gates": 49,
+            "t_gates": 16,
+            "depth": 46,
+            "compile_ms": 66.503,
+            "certify_circuit_ms": 8.846,
+            "pyzx_opt_ms": 62.159,
+            "pyzx_equiv_ms": 116.975,
+            "total_ms": 254.483,
+            "certified": true,
+            "equiv_status": "ok",
+            "equiv_ok": true,
+            "equiv_method": "pyzx_full_reduce+qiskit_statevector",
+            "delta_vs_pyzx_off": {
+              "qubits": 0,
+              "total_gates": 54,
+              "two_qubit_gates": 29,
+              "t_gates": -12,
+              "depth": 31
+            },
+            "pyzx_regressions": [
+              "total_gates",
+              "two_qubit_gates",
+              "depth"
+            ]
+          },
+          "pre_on_pyzx_off": {
+            "pre_opts": true,
+            "pyzx_opt": false,
+            "passes": [
+              "mem2reg",
+              "sccp",
+              "vdist-rewrites",
+              "cse",
+              "canonicalize",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=eager}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 5,
+            "release_count": 0,
+            "widths": [
+              3,
+              2,
+              3
+            ],
+            "qubits": 9,
+            "total_gates": 22,
+            "two_qubit_gates": 20,
+            "t_gates": 28,
+            "depth": 15,
+            "compile_ms": 62.926,
+            "certify_circuit_ms": 8.15,
+            "pyzx_opt_ms": 0.0,
+            "pyzx_equiv_ms": 0.0,
+            "total_ms": 71.076,
+            "certified": true,
+            "equiv_status": "not_applicable",
+            "equiv_ok": true,
+            "equiv_method": "circuit_0_exact"
+          },
+          "pre_on_pyzx_on": {
+            "pre_opts": true,
+            "pyzx_opt": true,
+            "passes": [
+              "mem2reg",
+              "sccp",
+              "vdist-rewrites",
+              "cse",
+              "canonicalize",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=eager}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 5,
+            "release_count": 0,
+            "widths": [
+              3,
+              2,
+              3
+            ],
+            "qubits": 9,
+            "total_gates": 76,
+            "two_qubit_gates": 49,
+            "t_gates": 16,
+            "depth": 46,
+            "compile_ms": 62.926,
+            "certify_circuit_ms": 8.15,
+            "pyzx_opt_ms": 63.163,
+            "pyzx_equiv_ms": 116.889,
+            "total_ms": 251.128,
+            "certified": true,
+            "equiv_status": "ok",
+            "equiv_ok": true,
+            "equiv_method": "pyzx_full_reduce+qiskit_statevector",
+            "delta_vs_pyzx_off": {
+              "qubits": 0,
+              "total_gates": 54,
+              "two_qubit_gates": 29,
+              "t_gates": -12,
+              "depth": 31
+            },
+            "pyzx_regressions": [
+              "total_gates",
+              "two_qubit_gates",
+              "depth"
+            ]
+          }
+        }
+      },
+      {
+        "name": "inplace_update",
+        "family": "In-place reversible += update",
+        "source": "a = 0..4; b = 0..2; a += b; a += 1; return a;",
+        "note": "In-place source update lowers directly to vreg.add_inplace + vreg.add_const_inplace.",
+        "cells": {
+          "pre_off_pyzx_off": {
+            "pre_opts": false,
+            "pyzx_opt": false,
+            "passes": [
+              "mem2reg",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=lazy}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 6,
+            "release_count": 0,
+            "widths": [
+              4,
+              2,
+              4,
+              4
+            ],
+            "qubits": 11,
+            "total_gates": 53,
+            "two_qubit_gates": 48,
+            "t_gates": 84,
+            "depth": 38,
+            "compile_ms": 62.316,
+            "certify_circuit_ms": 8.87,
+            "pyzx_opt_ms": 0.0,
+            "pyzx_equiv_ms": 0.0,
+            "total_ms": 71.186,
+            "certified": true,
+            "equiv_status": "not_applicable",
+            "equiv_ok": true,
+            "equiv_method": "circuit_0_exact"
+          },
+          "pre_off_pyzx_on": {
+            "pre_opts": false,
+            "pyzx_opt": true,
+            "passes": [
+              "mem2reg",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=lazy}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 6,
+            "release_count": 0,
+            "widths": [
+              4,
+              2,
+              4,
+              4
+            ],
+            "qubits": 11,
+            "total_gates": 198,
+            "two_qubit_gates": 120,
+            "t_gates": 38,
+            "depth": 120,
+            "compile_ms": 62.316,
+            "certify_circuit_ms": 8.87,
+            "pyzx_opt_ms": 271.962,
+            "pyzx_equiv_ms": 579.284,
+            "total_ms": 922.432,
+            "certified": true,
+            "equiv_status": "ok",
+            "equiv_ok": true,
+            "equiv_method": "pyzx_full_reduce+qiskit_statevector",
+            "delta_vs_pyzx_off": {
+              "qubits": 0,
+              "total_gates": 145,
+              "two_qubit_gates": 72,
+              "t_gates": -46,
+              "depth": 82
+            },
+            "pyzx_regressions": [
+              "total_gates",
+              "two_qubit_gates",
+              "depth"
+            ]
+          },
+          "pre_on_pyzx_off": {
+            "pre_opts": true,
+            "pyzx_opt": false,
+            "passes": [
+              "mem2reg",
+              "sccp",
+              "vdist-rewrites",
+              "cse",
+              "canonicalize",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=eager}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 6,
+            "release_count": 0,
+            "widths": [
+              4,
+              2,
+              4,
+              4
+            ],
+            "qubits": 11,
+            "total_gates": 53,
+            "two_qubit_gates": 48,
+            "t_gates": 84,
+            "depth": 38,
+            "compile_ms": 63.289,
+            "certify_circuit_ms": 9.488,
+            "pyzx_opt_ms": 0.0,
+            "pyzx_equiv_ms": 0.0,
+            "total_ms": 72.777,
+            "certified": true,
+            "equiv_status": "not_applicable",
+            "equiv_ok": true,
+            "equiv_method": "circuit_0_exact"
+          },
+          "pre_on_pyzx_on": {
+            "pre_opts": true,
+            "pyzx_opt": true,
+            "passes": [
+              "mem2reg",
+              "sccp",
+              "vdist-rewrites",
+              "cse",
+              "canonicalize",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=eager}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 6,
+            "release_count": 0,
+            "widths": [
+              4,
+              2,
+              4,
+              4
+            ],
+            "qubits": 11,
+            "total_gates": 198,
+            "two_qubit_gates": 120,
+            "t_gates": 38,
+            "depth": 120,
+            "compile_ms": 63.289,
+            "certify_circuit_ms": 9.488,
+            "pyzx_opt_ms": 272.783,
+            "pyzx_equiv_ms": 582.024,
+            "total_ms": 927.584,
+            "certified": true,
+            "equiv_status": "ok",
+            "equiv_ok": true,
+            "equiv_method": "pyzx_full_reduce+qiskit_statevector",
+            "delta_vs_pyzx_off": {
+              "qubits": 0,
+              "total_gates": 145,
+              "two_qubit_gates": 72,
+              "t_gates": -46,
+              "depth": 82
+            },
+            "pyzx_regressions": [
+              "total_gates",
+              "two_qubit_gates",
+              "depth"
+            ]
+          }
+        }
+      },
+      {
+        "name": "outplace_binary",
+        "family": "Out-of-place binary allocation",
+        "source": "a = 0..4; b = 0..2; t = a + b; return t + 1;",
+        "note": "Last-use analysis in vdist-to-vreg lowers out-of-place syntax identically to inplace_update.",
+        "cells": {
+          "pre_off_pyzx_off": {
+            "pre_opts": false,
+            "pyzx_opt": false,
+            "passes": [
+              "mem2reg",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=lazy}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 6,
+            "release_count": 0,
+            "widths": [
+              4,
+              2,
+              4,
+              4
+            ],
+            "qubits": 11,
+            "total_gates": 53,
+            "two_qubit_gates": 48,
+            "t_gates": 84,
+            "depth": 38,
+            "compile_ms": 66.17,
+            "certify_circuit_ms": 12.027,
+            "pyzx_opt_ms": 0.0,
+            "pyzx_equiv_ms": 0.0,
+            "total_ms": 78.197,
+            "certified": true,
+            "equiv_status": "not_applicable",
+            "equiv_ok": true,
+            "equiv_method": "circuit_0_exact"
+          },
+          "pre_off_pyzx_on": {
+            "pre_opts": false,
+            "pyzx_opt": true,
+            "passes": [
+              "mem2reg",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=lazy}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 6,
+            "release_count": 0,
+            "widths": [
+              4,
+              2,
+              4,
+              4
+            ],
+            "qubits": 11,
+            "total_gates": 198,
+            "two_qubit_gates": 120,
+            "t_gates": 38,
+            "depth": 120,
+            "compile_ms": 66.17,
+            "certify_circuit_ms": 12.027,
+            "pyzx_opt_ms": 270.814,
+            "pyzx_equiv_ms": 581.235,
+            "total_ms": 930.246,
+            "certified": true,
+            "equiv_status": "ok",
+            "equiv_ok": true,
+            "equiv_method": "pyzx_full_reduce+qiskit_statevector",
+            "delta_vs_pyzx_off": {
+              "qubits": 0,
+              "total_gates": 145,
+              "two_qubit_gates": 72,
+              "t_gates": -46,
+              "depth": 82
+            },
+            "pyzx_regressions": [
+              "total_gates",
+              "two_qubit_gates",
+              "depth"
+            ]
+          },
+          "pre_on_pyzx_off": {
+            "pre_opts": true,
+            "pyzx_opt": false,
+            "passes": [
+              "mem2reg",
+              "sccp",
+              "vdist-rewrites",
+              "cse",
+              "canonicalize",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=eager}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 6,
+            "release_count": 0,
+            "widths": [
+              4,
+              2,
+              4,
+              4
+            ],
+            "qubits": 11,
+            "total_gates": 53,
+            "two_qubit_gates": 48,
+            "t_gates": 84,
+            "depth": 38,
+            "compile_ms": 65.151,
+            "certify_circuit_ms": 9.515,
+            "pyzx_opt_ms": 0.0,
+            "pyzx_equiv_ms": 0.0,
+            "total_ms": 74.666,
+            "certified": true,
+            "equiv_status": "not_applicable",
+            "equiv_ok": true,
+            "equiv_method": "circuit_0_exact"
+          },
+          "pre_on_pyzx_on": {
+            "pre_opts": true,
+            "pyzx_opt": true,
+            "passes": [
+              "mem2reg",
+              "sccp",
+              "vdist-rewrites",
+              "cse",
+              "canonicalize",
+              "resolve-vdist-instances"
+            ],
+            "reg_passes": [
+              "vdist-scalarize",
+              "vdist-to-vreg",
+              "vreg-schedule-release{strategy=eager}",
+              "vreg-assign-qubits"
+            ],
+            "pool_qubits": 6,
+            "release_count": 0,
+            "widths": [
+              4,
+              2,
+              4,
+              4
+            ],
+            "qubits": 11,
+            "total_gates": 198,
+            "two_qubit_gates": 120,
+            "t_gates": 38,
+            "depth": 120,
+            "compile_ms": 65.151,
+            "certify_circuit_ms": 9.515,
+            "pyzx_opt_ms": 270.357,
+            "pyzx_equiv_ms": 582.793,
+            "total_ms": 927.816,
+            "certified": true,
+            "equiv_status": "ok",
+            "equiv_ok": true,
+            "equiv_method": "pyzx_full_reduce+qiskit_statevector",
+            "delta_vs_pyzx_off": {
+              "qubits": 0,
+              "total_gates": 145,
+              "two_qubit_gates": 72,
+              "t_gates": -46,
+              "depth": 82
+            },
+            "pyzx_regressions": [
+              "total_gates",
+              "two_qubit_gates",
+              "depth"
+            ]
+          }
+        }
+      }
+    ],
+    "interval_narrowing_synthetic_comparison": {
+      "source": "a = 0..2; b = 0..2; return a + b;",
+      "minimal_widths": [
+        3,
+        2,
+        3
+      ],
+      "minimal_pool_qubits": 5,
+      "minimal_metrics": {
+        "qubits": 9,
+        "total_gates": 22,
+        "two_qubit_gates": 20,
+        "t_gates": 28,
+        "depth": 15,
+        "measurements": 3,
+        "ops": {
+          "ccx": 4,
+          "cx": 16,
+          "h": 2,
+          "measure": 3
+        }
+      },
+      "synthetic_wide_widths": [
+        8,
+        7,
+        8
+      ],
+      "synthetic_wide_pool_qubits": 15,
+      "synthetic_wide_certify_reg": true,
+      "synthetic_wide_certify_reg_ms": 9.223,
+      "synthetic_wide_certify_circuit": true,
+      "synthetic_wide_certify_circuit_ms": 8.55,
+      "synthetic_wide_metrics": {
+        "qubits": 24,
+        "total_gates": 62,
+        "two_qubit_gates": 60,
+        "t_gates": 98,
+        "depth": 40,
+        "measurements": 8,
+        "ops": {
+          "ccx": 14,
+          "cx": 46,
+          "h": 2,
+          "measure": 8
+        }
+      },
+      "savings_minimal_vs_wide": {
+        "qubits": -15,
+        "total_gates": -40,
+        "two_qubit_gates": -40,
+        "t_gates": -70,
+        "depth": -25
+      }
+    }
+  },
+  "e3": {
+    "notes": "Executed with SPINE_PASSES (rewrites=False) so all intermediate temporaries remain materialized and vreg.release actively uncomputes them. rv_input_qubits lists initial Hadamard wires holding random input distributions (entangled with output by Born's rule); garbage_leaked_qubits counts non-input ancilla/temporary wires left non-zero.",
+    "benchmarks": [
+      {
+        "name": "rel1_small_11q",
+        "source": "a = 0..2; b = a + 1; c = b - 1; d = c + 1; return d + a;",
+        "note": "1 release; all regimes (including Bennett 14q) fit within the 14-qubit statevector cap.",
+        "regimes": {
+          "regime_0_no_release": {
+            "description": "vreg-schedule-release omitted (partial-trace garbage wires remain uncomputed)",
+            "certified": true,
+            "certify_circuit_ms": 9.399,
+            "pool_qubits": 7,
+            "release_count": 0,
+            "metrics": {
+              "qubits": 11,
+              "total_gates": 77,
+              "two_qubit_gates": 71,
+              "t_gates": 112,
+              "depth": 54,
+              "measurements": 3,
+              "ops": {
+                "ccx": 16,
+                "cx": 55,
+                "h": 1,
+                "measure": 3,
+                "x": 5
+              }
+            },
+            "rv_input_qubits": [
+              2
+            ],
+            "simulation": {
+              "status": "ok",
+              "wall_ms": 3.926,
+              "num_qubits": 11,
+              "measured_qubits": [
+                4,
+                5,
+                6
+              ],
+              "leaked_qubits": [
+                0,
+                2
+              ],
+              "distribution": {
+                "1": 0.5,
+                "3": 0.5
+              }
+            },
+            "garbage_leaked_qubits": [
+              0
+            ]
+          },
+          "regime_1_bennett": {
+            "description": "Textbook Bennett compute-copy-uncompute synthesized from Regime 0 Circuit_0 (preserving initial RV H gates)",
+            "certified": false,
+            "certify_note": "Synthesized baseline in Python (not emitted by spec-validator).",
+            "metrics": {
+              "qubits": 14,
+              "total_gates": 156,
+              "two_qubit_gates": 145,
+              "t_gates": 224,
+              "depth": 107,
+              "measurements": 3,
+              "ops": {
+                "ccx": 32,
+                "cx": 113,
+                "h": 1,
+                "measure": 3,
+                "x": 10
+              }
+            },
+            "rv_input_qubits": [
+              2
+            ],
+            "simulation": {
+              "status": "ok",
+              "wall_ms": 34.613,
+              "num_qubits": 14,
+              "measured_qubits": [
+                11,
+                12,
+                13
+              ],
+              "leaked_qubits": [
+                2
+              ],
+              "distribution": {
+                "1": 0.5,
+                "3": 0.5
+              }
+            },
+            "matches_regime_0_dist": true,
+            "garbage_leaked_qubits": []
+          },
+          "regime_2_eager_pyzx_off": {
+            "strategy": "eager",
+            "budget": null,
+            "pyzx_opt": false,
+            "certified": true,
+            "certify_circuit_ms": 10.459,
+            "pool_qubits": 7,
+            "release_count": 1,
+            "metrics": {
+              "qubits": 11,
+              "total_gates": 78,
+              "two_qubit_gates": 71,
+              "t_gates": 112,
+              "depth": 54,
+              "measurements": 3,
+              "ops": {
+                "ccx": 16,
+                "cx": 55,
+                "h": 1,
+                "measure": 3,
+                "x": 6
+              }
+            },
+            "rv_input_qubits": [
+              2
+            ],
+            "simulation": {
+              "status": "ok",
+              "wall_ms": 3.872,
+              "num_qubits": 11,
+              "measured_qubits": [
+                4,
+                5,
+                6
+              ],
+              "leaked_qubits": [
+                2
+              ],
+              "distribution": {
+                "1": 0.5,
+                "3": 0.5
+              }
+            },
+            "garbage_leaked_qubits": []
+          },
+          "regime_2_eager_pyzx_on": {
+            "strategy": "eager",
+            "budget": null,
+            "pyzx_opt": true,
+            "certified": true,
+            "certify_circuit_ms": 10.459,
+            "pool_qubits": 7,
+            "release_count": 1,
+            "pyzx_opt_result": {
+              "status": "ok",
+              "wall_ms": 386.959,
+              "trusted_in_coq": false,
+              "metrics_after": {
+                "qubits": 11,
+                "total_gates": 141,
+                "two_qubit_gates": 94,
+                "t_gates": 24,
+                "depth": 90,
+                "measurements": 3,
+                "ops": {
+                  "cx": 71,
+                  "cz": 23,
+                  "h": 11,
+                  "measure": 3,
+                  "rz": 33,
+                  "x": 1,
+                  "z": 2
+                }
+              }
+            },
+            "pyzx_equiv": {
+              "status": "ok",
+              "wall_ms": 652.522,
+              "equivalent": true,
+              "method": "pyzx_full_reduce+qiskit_statevector",
+              "zx_equivalent": true,
+              "statevector_equivalent": true,
+              "trusted_in_coq": false,
+              "details": "Unverified Python check passed (trusted_in_coq=False)."
+            }
+          },
+          "regime_2_lazy_pyzx_off": {
+            "strategy": "lazy",
+            "budget": null,
+            "pyzx_opt": false,
+            "certified": true,
+            "certify_circuit_ms": 9.741,
+            "pool_qubits": 7,
+            "release_count": 0,
+            "metrics": {
+              "qubits": 11,
+              "total_gates": 77,
+              "two_qubit_gates": 71,
+              "t_gates": 112,
+              "depth": 54,
+              "measurements": 3,
+              "ops": {
+                "ccx": 16,
+                "cx": 55,
+                "h": 1,
+                "measure": 3,
+                "x": 5
+              }
+            },
+            "rv_input_qubits": [
+              2
+            ],
+            "simulation": {
+              "status": "ok",
+              "wall_ms": 3.851,
+              "num_qubits": 11,
+              "measured_qubits": [
+                4,
+                5,
+                6
+              ],
+              "leaked_qubits": [
+                0,
+                2
+              ],
+              "distribution": {
+                "1": 0.5,
+                "3": 0.5
+              }
+            },
+            "garbage_leaked_qubits": [
+              0
+            ]
+          },
+          "regime_2_lazy_pyzx_on": {
+            "strategy": "lazy",
+            "budget": null,
+            "pyzx_opt": true,
+            "certified": true,
+            "certify_circuit_ms": 9.741,
+            "pool_qubits": 7,
+            "release_count": 0,
+            "pyzx_opt_result": {
+              "status": "ok",
+              "wall_ms": 565.414,
+              "trusted_in_coq": false,
+              "metrics_after": {
+                "qubits": 11,
+                "total_gates": 130,
+                "two_qubit_gates": 87,
+                "t_gates": 24,
+                "depth": 77,
+                "measurements": 3,
+                "ops": {
+                  "cx": 67,
+                  "cz": 20,
+                  "h": 11,
+                  "measure": 3,
+                  "rz": 30,
+                  "x": 2
+                }
+              }
+            },
+            "pyzx_equiv": {
+              "status": "ok",
+              "wall_ms": 894.782,
+              "equivalent": true,
+              "method": "pyzx_full_reduce+qiskit_statevector",
+              "zx_equivalent": true,
+              "statevector_equivalent": true,
+              "trusted_in_coq": false,
+              "details": "Unverified Python check passed (trusted_in_coq=False)."
+            }
+          },
+          "regime_2_lazy_budget_pyzx_off": {
+            "strategy": "lazy",
+            "budget": 7,
+            "pyzx_opt": false,
+            "certified": true,
+            "certify_circuit_ms": 9.799,
+            "pool_qubits": 7,
+            "release_count": 0,
+            "metrics": {
+              "qubits": 11,
+              "total_gates": 77,
+              "two_qubit_gates": 71,
+              "t_gates": 112,
+              "depth": 54,
+              "measurements": 3,
+              "ops": {
+                "ccx": 16,
+                "cx": 55,
+                "h": 1,
+                "measure": 3,
+                "x": 5
+              }
+            },
+            "rv_input_qubits": [
+              2
+            ],
+            "simulation": {
+              "status": "ok",
+              "wall_ms": 3.847,
+              "num_qubits": 11,
+              "measured_qubits": [
+                4,
+                5,
+                6
+              ],
+              "leaked_qubits": [
+                0,
+                2
+              ],
+              "distribution": {
+                "1": 0.5,
+                "3": 0.5
+              }
+            },
+            "garbage_leaked_qubits": [
+              0
+            ]
+          },
+          "regime_2_lazy_budget_pyzx_on": {
+            "strategy": "lazy",
+            "budget": 7,
+            "pyzx_opt": true,
+            "certified": true,
+            "certify_circuit_ms": 9.799,
+            "pool_qubits": 7,
+            "release_count": 0,
+            "pyzx_opt_result": {
+              "status": "ok",
+              "wall_ms": 561.607,
+              "trusted_in_coq": false,
+              "metrics_after": {
+                "qubits": 11,
+                "total_gates": 130,
+                "two_qubit_gates": 87,
+                "t_gates": 24,
+                "depth": 77,
+                "measurements": 3,
+                "ops": {
+                  "cx": 67,
+                  "cz": 20,
+                  "h": 11,
+                  "measure": 3,
+                  "rz": 30,
+                  "x": 2
+                }
+              }
+            },
+            "pyzx_equiv": {
+              "status": "ok",
+              "wall_ms": 868.194,
+              "equivalent": true,
+              "method": "pyzx_full_reduce+qiskit_statevector",
+              "zx_equivalent": true,
+              "statevector_equivalent": true,
+              "trusted_in_coq": false,
+              "details": "Unverified Python check passed (trusted_in_coq=False)."
+            }
+          }
+        }
+      },
+      {
+        "name": "rel2_temp_chain_02",
+        "source": "a = 0..2; t1 = a + 1; t2 = t1 * 2; d = 0..2; return (t2 + d) + a;",
+        "note": "2 releases over 0..2 inputs (lazy pool=14 -> eager pool=12).",
+        "regimes": {
+          "regime_0_no_release": {
+            "description": "vreg-schedule-release omitted (partial-trace garbage wires remain uncomputed)",
+            "certified": true,
+            "certify_circuit_ms": 10.109,
+            "pool_qubits": 14,
+            "release_count": 0,
+            "metrics": {
+              "qubits": 19,
+              "total_gates": 180,
+              "two_qubit_gates": 176,
+              "t_gates": 420,
+              "depth": 119,
+              "measurements": 4,
+              "ops": {
+                "ccx": 60,
+                "cx": 116,
+                "h": 2,
+                "measure": 4,
+                "x": 2
+              }
+            },
+            "rv_input_qubits": [
+              6,
+              12
+            ],
+            "simulation": {
+              "status": "skipped_cap",
+              "reason": "qubits (19) exceeds statevector cap (14)"
+            },
+            "garbage_leaked_qubits": null
+          },
+          "regime_1_bennett": {
+            "description": "Textbook Bennett compute-copy-uncompute synthesized from Regime 0 Circuit_0 (preserving initial RV H gates)",
+            "certified": false,
+            "certify_note": "Synthesized baseline in Python (not emitted by spec-validator).",
+            "metrics": {
+              "qubits": 23,
+              "total_gates": 362,
+              "two_qubit_gates": 356,
+              "t_gates": 840,
+              "depth": 236,
+              "measurements": 4,
+              "ops": {
+                "ccx": 120,
+                "cx": 236,
+                "h": 2,
+                "measure": 4,
+                "x": 4
+              }
+            },
+            "rv_input_qubits": [
+              6,
+              12
+            ],
+            "simulation": {
+              "status": "skipped_cap",
+              "reason": "qubits (23) exceeds statevector cap (14)"
+            },
+            "matches_regime_0_dist": null,
+            "garbage_leaked_qubits": null
+          },
+          "regime_2_eager_pyzx_off": {
+            "strategy": "eager",
+            "budget": null,
+            "pyzx_opt": false,
+            "certified": true,
+            "certify_circuit_ms": 9.799,
+            "pool_qubits": 12,
+            "release_count": 2,
+            "metrics": {
+              "qubits": 17,
+              "total_gates": 202,
+              "two_qubit_gates": 196,
+              "t_gates": 448,
+              "depth": 133,
+              "measurements": 4,
+              "ops": {
+                "ccx": 64,
+                "cx": 132,
+                "h": 2,
+                "measure": 4,
+                "x": 4
+              }
+            },
+            "rv_input_qubits": [
+              6,
+              12
+            ],
+            "simulation": {
+              "status": "skipped_cap",
+              "reason": "qubits (17) exceeds statevector cap (14)"
+            },
+            "garbage_leaked_qubits": null
+          },
+          "regime_2_eager_pyzx_on": {
+            "strategy": "eager",
+            "budget": null,
+            "pyzx_opt": true,
+            "certified": true,
+            "certify_circuit_ms": 9.799,
+            "pool_qubits": 12,
+            "release_count": 2,
+            "pyzx_opt_result": {
+              "status": "ok",
+              "wall_ms": 4421.865,
+              "trusted_in_coq": false,
+              "metrics_after": {
+                "qubits": 17,
+                "total_gates": 880,
+                "two_qubit_gates": 579,
+                "t_gates": 188,
+                "depth": 522,
+                "measurements": 4,
+                "ops": {
+                  "cx": 454,
+                  "cz": 125,
+                  "h": 80,
+                  "measure": 4,
+                  "rz": 221
+                }
+              }
+            },
+            "pyzx_equiv": {
+              "status": "ok",
+              "wall_ms": 23532.234,
+              "equivalent": true,
+              "method": "pyzx_full_reduce",
+              "zx_equivalent": true,
+              "statevector_equivalent": null,
+              "trusted_in_coq": false,
+              "details": "Unverified Python check passed (trusted_in_coq=False)."
+            }
+          },
+          "regime_2_lazy_pyzx_off": {
+            "strategy": "lazy",
+            "budget": null,
+            "pyzx_opt": false,
+            "certified": true,
+            "certify_circuit_ms": 10.364,
+            "pool_qubits": 14,
+            "release_count": 0,
+            "metrics": {
+              "qubits": 19,
+              "total_gates": 180,
+              "two_qubit_gates": 176,
+              "t_gates": 420,
+              "depth": 119,
+              "measurements": 4,
+              "ops": {
+                "ccx": 60,
+                "cx": 116,
+                "h": 2,
+                "measure": 4,
+                "x": 2
+              }
+            },
+            "rv_input_qubits": [
+              6,
+              12
+            ],
+            "simulation": {
+              "status": "skipped_cap",
+              "reason": "qubits (19) exceeds statevector cap (14)"
+            },
+            "garbage_leaked_qubits": null
+          },
+          "regime_2_lazy_pyzx_on": {
+            "strategy": "lazy",
+            "budget": null,
+            "pyzx_opt": true,
+            "certified": true,
+            "certify_circuit_ms": 10.364,
+            "pool_qubits": 14,
+            "release_count": 0,
+            "pyzx_opt_result": {
+              "status": "ok",
+              "wall_ms": 5519.952,
+              "trusted_in_coq": false,
+              "metrics_after": {
+                "qubits": 19,
+                "total_gates": 792,
+                "two_qubit_gates": 532,
+                "t_gates": 166,
+                "depth": 466,
+                "measurements": 4,
+                "ops": {
+                  "cx": 444,
+                  "cz": 88,
+                  "h": 60,
+                  "measure": 4,
+                  "rz": 196,
+                  "x": 3,
+                  "z": 1
+                }
+              }
+            },
+            "pyzx_equiv": {
+              "status": "ok",
+              "wall_ms": 16673.179,
+              "equivalent": true,
+              "method": "pyzx_full_reduce",
+              "zx_equivalent": true,
+              "statevector_equivalent": null,
+              "trusted_in_coq": false,
+              "details": "Unverified Python check passed (trusted_in_coq=False)."
+            }
+          },
+          "regime_2_lazy_budget_pyzx_off": {
+            "strategy": "lazy",
+            "budget": 12,
+            "pyzx_opt": false,
+            "certified": true,
+            "certify_circuit_ms": 9.88,
+            "pool_qubits": 12,
+            "release_count": 1,
+            "metrics": {
+              "qubits": 17,
+              "total_gates": 181,
+              "two_qubit_gates": 176,
+              "t_gates": 420,
+              "depth": 119,
+              "measurements": 4,
+              "ops": {
+                "ccx": 60,
+                "cx": 116,
+                "h": 2,
+                "measure": 4,
+                "x": 3
+              }
+            },
+            "rv_input_qubits": [
+              6,
+              12
+            ],
+            "simulation": {
+              "status": "skipped_cap",
+              "reason": "qubits (17) exceeds statevector cap (14)"
+            },
+            "garbage_leaked_qubits": null
+          },
+          "regime_2_lazy_budget_pyzx_on": {
+            "strategy": "lazy",
+            "budget": 12,
+            "pyzx_opt": true,
+            "certified": true,
+            "certify_circuit_ms": 9.88,
+            "pool_qubits": 12,
+            "release_count": 1,
+            "pyzx_opt_result": {
+              "status": "ok",
+              "wall_ms": 3580.946,
+              "trusted_in_coq": false,
+              "metrics_after": {
+                "qubits": 17,
+                "total_gates": 777,
+                "two_qubit_gates": 522,
+                "t_gates": 166,
+                "depth": 447,
+                "measurements": 4,
+                "ops": {
+                  "cx": 419,
+                  "cz": 103,
+                  "h": 58,
+                  "measure": 4,
+                  "rz": 197
+                }
+              }
+            },
+            "pyzx_equiv": {
+              "status": "ok",
+              "wall_ms": 14606.438,
+              "equivalent": true,
+              "method": "pyzx_full_reduce",
+              "zx_equivalent": true,
+              "statevector_equivalent": null,
+              "trusted_in_coq": false,
+              "details": "Unverified Python check passed (trusted_in_coq=False)."
+            }
+          }
+        }
+      },
+      {
+        "name": "rel3_temp_chain_04",
+        "source": "a = 0..4; t1 = a + 1; t2 = t1 * 2; t3 = t2 + 1; d = 0..4; return (t3 + d) + a;",
+        "note": "3 releases over 0..4 inputs (lazy pool=20 -> eager pool=17).",
+        "regimes": {
+          "regime_0_no_release": {
+            "description": "vreg-schedule-release omitted (partial-trace garbage wires remain uncomputed)",
+            "certified": true,
+            "certify_circuit_ms": 12.2,
+            "pool_qubits": 20,
+            "release_count": 0,
+            "metrics": {
+              "qubits": 26,
+              "total_gates": 298,
+              "two_qubit_gates": 290,
+              "t_gates": 700,
+              "depth": 199,
+              "measurements": 5,
+              "ops": {
+                "ccx": 100,
+                "cx": 190,
+                "h": 4,
+                "measure": 5,
+                "x": 4
+              }
+            },
+            "rv_input_qubits": [
+              5,
+              6,
+              17,
+              18
+            ],
+            "simulation": {
+              "status": "skipped_cap",
+              "reason": "qubits (26) exceeds statevector cap (14)"
+            },
+            "garbage_leaked_qubits": null
+          },
+          "regime_1_bennett": {
+            "description": "Textbook Bennett compute-copy-uncompute synthesized from Regime 0 Circuit_0 (preserving initial RV H gates)",
+            "certified": false,
+            "certify_note": "Synthesized baseline in Python (not emitted by spec-validator).",
+            "metrics": {
+              "qubits": 31,
+              "total_gates": 597,
+              "two_qubit_gates": 585,
+              "t_gates": 1400,
+              "depth": 397,
+              "measurements": 5,
+              "ops": {
+                "ccx": 200,
+                "cx": 385,
+                "h": 4,
+                "measure": 5,
+                "x": 8
+              }
+            },
+            "rv_input_qubits": [
+              5,
+              6,
+              17,
+              18
+            ],
+            "simulation": {
+              "status": "skipped_cap",
+              "reason": "qubits (31) exceeds statevector cap (14)"
+            },
+            "matches_regime_0_dist": null,
+            "garbage_leaked_qubits": null
+          },
+          "regime_2_eager_pyzx_off": {
+            "strategy": "eager",
+            "budget": null,
+            "pyzx_opt": false,
+            "certified": true,
+            "certify_circuit_ms": 13.879,
+            "pool_qubits": 17,
+            "release_count": 3,
+            "metrics": {
+              "qubits": 23,
+              "total_gates": 332,
+              "two_qubit_gates": 322,
+              "t_gates": 742,
+              "depth": 218,
+              "measurements": 5,
+              "ops": {
+                "ccx": 106,
+                "cx": 216,
+                "h": 4,
+                "measure": 5,
+                "x": 6
+              }
+            },
+            "rv_input_qubits": [
+              5,
+              6,
+              17,
+              18
+            ],
+            "simulation": {
+              "status": "skipped_cap",
+              "reason": "qubits (23) exceeds statevector cap (14)"
+            },
+            "garbage_leaked_qubits": null
+          },
+          "regime_2_eager_pyzx_on": {
+            "strategy": "eager",
+            "budget": null,
+            "pyzx_opt": true,
+            "certified": true,
+            "certify_circuit_ms": 13.879,
+            "pool_qubits": 17,
+            "release_count": 3,
+            "pyzx_opt_result": {
+              "status": "skipped_cap",
+              "reason": "qubits (23) exceeds PyZX opt cap (20)"
+            },
+            "pyzx_equiv": {
+              "status": "skipped_cap",
+              "reason": "qubits (23) exceeds PyZX opt cap (20)"
+            }
+          },
+          "regime_2_lazy_pyzx_off": {
+            "strategy": "lazy",
+            "budget": null,
+            "pyzx_opt": false,
+            "certified": true,
+            "certify_circuit_ms": 10.648,
+            "pool_qubits": 20,
+            "release_count": 0,
+            "metrics": {
+              "qubits": 26,
+              "total_gates": 298,
+              "two_qubit_gates": 290,
+              "t_gates": 700,
+              "depth": 199,
+              "measurements": 5,
+              "ops": {
+                "ccx": 100,
+                "cx": 190,
+                "h": 4,
+                "measure": 5,
+                "x": 4
+              }
+            },
+            "rv_input_qubits": [
+              5,
+              6,
+              17,
+              18
+            ],
+            "simulation": {
+              "status": "skipped_cap",
+              "reason": "qubits (26) exceeds statevector cap (14)"
+            },
+            "garbage_leaked_qubits": null
+          },
+          "regime_2_lazy_pyzx_on": {
+            "strategy": "lazy",
+            "budget": null,
+            "pyzx_opt": true,
+            "certified": true,
+            "certify_circuit_ms": 10.648,
+            "pool_qubits": 20,
+            "release_count": 0,
+            "pyzx_opt_result": {
+              "status": "skipped_cap",
+              "reason": "qubits (26) exceeds PyZX opt cap (20)"
+            },
+            "pyzx_equiv": {
+              "status": "skipped_cap",
+              "reason": "qubits (26) exceeds PyZX opt cap (20)"
+            }
+          },
+          "regime_2_lazy_budget_pyzx_off": {
+            "strategy": "lazy",
+            "budget": 17,
+            "pyzx_opt": false,
+            "certified": true,
+            "certify_circuit_ms": 13.434,
+            "pool_qubits": 17,
+            "release_count": 1,
+            "metrics": {
+              "qubits": 23,
+              "total_gates": 330,
+              "two_qubit_gates": 322,
+              "t_gates": 742,
+              "depth": 218,
+              "measurements": 5,
+              "ops": {
+                "ccx": 106,
+                "cx": 216,
+                "h": 4,
+                "measure": 5,
+                "x": 4
+              }
+            },
+            "rv_input_qubits": [
+              5,
+              6,
+              17,
+              18
+            ],
+            "simulation": {
+              "status": "skipped_cap",
+              "reason": "qubits (23) exceeds statevector cap (14)"
+            },
+            "garbage_leaked_qubits": null
+          },
+          "regime_2_lazy_budget_pyzx_on": {
+            "strategy": "lazy",
+            "budget": 17,
+            "pyzx_opt": true,
+            "certified": true,
+            "certify_circuit_ms": 13.434,
+            "pool_qubits": 17,
+            "release_count": 1,
+            "pyzx_opt_result": {
+              "status": "skipped_cap",
+              "reason": "qubits (23) exceeds PyZX opt cap (20)"
+            },
+            "pyzx_equiv": {
+              "status": "skipped_cap",
+              "reason": "qubits (23) exceeds PyZX opt cap (20)"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "e4": {
+    "comment_stripping_rule": "Isabelle: excludes blank lines, (* ... *) comments, and section/text \\<open>...\\<close> prose; proof_loc sums lemma/theorem/corollary/proposition/instance/proof/apply/by blocks, spec_loc sums definitions/datatypes/functions/syntax/other declarations. C++/TD: excludes blank, //, and /* ... */. SML: excludes blank and (* ... *). Python: excludes blank, #, and leading triple-quoted docstrings.",
+    "isabelle_groups": [
+      {
+        "group": "Model B core (big_step_rv_semantics)",
+        "trusted_role": "Isabelle/HOL foundation",
+        "file_count": 15,
+        "raw_loc": 5952,
+        "code_loc": 5481,
+        "spec_loc": 413,
+        "proof_loc": 5008,
+        "proof_to_spec_ratio": 12.126,
+        "files": [
+          {
+            "file": "Abstraction.thy",
+            "raw_loc": 1373,
+            "code_loc": 1324,
+            "spec_loc": 34,
+            "proof_loc": 1286
+          },
+          {
+            "file": "Adequacy.thy",
+            "raw_loc": 11,
+            "code_loc": 7,
+            "spec_loc": 3,
+            "proof_loc": 0
+          },
+          {
+            "file": "BigStep.thy",
+            "raw_loc": 88,
+            "code_loc": 75,
+            "spec_loc": 71,
+            "proof_loc": 0
+          },
+          {
+            "file": "Denotation.thy",
+            "raw_loc": 244,
+            "code_loc": 213,
+            "spec_loc": 61,
+            "proof_loc": 148
+          },
+          {
+            "file": "Evaluation.thy",
+            "raw_loc": 253,
+            "code_loc": 239,
+            "spec_loc": 0,
+            "proof_loc": 235
+          },
+          {
+            "file": "Foundations.thy",
+            "raw_loc": 896,
+            "code_loc": 819,
+            "spec_loc": 2,
+            "proof_loc": 813
+          },
+          {
+            "file": "HistoryReplay.thy",
+            "raw_loc": 454,
+            "code_loc": 423,
+            "spec_loc": 18,
+            "proof_loc": 401
+          },
+          {
+            "file": "ObsEquiv.thy",
+            "raw_loc": 954,
+            "code_loc": 884,
+            "spec_loc": 48,
+            "proof_loc": 832
+          },
+          {
+            "file": "Preservation.thy",
+            "raw_loc": 545,
+            "code_loc": 506,
+            "spec_loc": 0,
+            "proof_loc": 502
+          },
+          {
+            "file": "Progress.thy",
+            "raw_loc": 169,
+            "code_loc": 156,
+            "spec_loc": 1,
+            "proof_loc": 151
+          },
+          {
+            "file": "SemanticDomains.thy",
+            "raw_loc": 291,
+            "code_loc": 228,
+            "spec_loc": 80,
+            "proof_loc": 144
+          },
+          {
+            "file": "Syntax.thy",
+            "raw_loc": 36,
+            "code_loc": 27,
+            "spec_loc": 23,
+            "proof_loc": 0
+          },
+          {
+            "file": "TypeSafety.thy",
+            "raw_loc": 181,
+            "code_loc": 171,
+            "spec_loc": 0,
+            "proof_loc": 167
+          },
+          {
+            "file": "Types.thy",
+            "raw_loc": 85,
+            "code_loc": 69,
+            "spec_loc": 59,
+            "proof_loc": 6
+          },
+          {
+            "file": "VectorHistoryReplay.thy",
+            "raw_loc": 372,
+            "code_loc": 340,
+            "spec_loc": 13,
+            "proof_loc": 323
+          }
+        ]
+      },
+      {
+        "group": "Stage 1-4 codecs/elaboration/validator",
+        "trusted_role": "Isabelle/HOL verified",
+        "file_count": 16,
+        "raw_loc": 9590,
+        "code_loc": 8878,
+        "spec_loc": 2192,
+        "proof_loc": 6613,
+        "proof_to_spec_ratio": 3.017,
+        "files": [
+          {
+            "file": "DecimalRatProofs.thy",
+            "raw_loc": 416,
+            "code_loc": 397,
+            "spec_loc": 5,
+            "proof_loc": 388
+          },
+          {
+            "file": "DistIR.thy",
+            "raw_loc": 210,
+            "code_loc": 178,
+            "spec_loc": 170,
+            "proof_loc": 5
+          },
+          {
+            "file": "Elaborate.thy",
+            "raw_loc": 142,
+            "code_loc": 125,
+            "spec_loc": 121,
+            "proof_loc": 0
+          },
+          {
+            "file": "MLIRLexerProofs.thy",
+            "raw_loc": 945,
+            "code_loc": 886,
+            "spec_loc": 93,
+            "proof_loc": 789
+          },
+          {
+            "file": "MLIRParserProofs.thy",
+            "raw_loc": 318,
+            "code_loc": 286,
+            "spec_loc": 6,
+            "proof_loc": 275
+          },
+          {
+            "file": "MLIRSyntax.thy",
+            "raw_loc": 1008,
+            "code_loc": 918,
+            "spec_loc": 605,
+            "proof_loc": 305
+          },
+          {
+            "file": "ResolveInstances.thy",
+            "raw_loc": 213,
+            "code_loc": 182,
+            "spec_loc": 174,
+            "proof_loc": 3
+          },
+          {
+            "file": "SourceLexerProofs.thy",
+            "raw_loc": 950,
+            "code_loc": 904,
+            "spec_loc": 36,
+            "proof_loc": 864
+          },
+          {
+            "file": "SourceParserProofs.thy",
+            "raw_loc": 888,
+            "code_loc": 838,
+            "spec_loc": 37,
+            "proof_loc": 797
+          },
+          {
+            "file": "SourceSyntax.thy",
+            "raw_loc": 818,
+            "code_loc": 739,
+            "spec_loc": 477,
+            "proof_loc": 253
+          },
+          {
+            "file": "SymEvalAST.thy",
+            "raw_loc": 1157,
+            "code_loc": 1115,
+            "spec_loc": 86,
+            "proof_loc": 1025
+          },
+          {
+            "file": "SymEvalIR.thy",
+            "raw_loc": 873,
+            "code_loc": 825,
+            "spec_loc": 151,
+            "proof_loc": 670
+          },
+          {
+            "file": "SymMatch.thy",
+            "raw_loc": 335,
+            "code_loc": 313,
+            "spec_loc": 47,
+            "proof_loc": 262
+          },
+          {
+            "file": "SymTerm.thy",
+            "raw_loc": 961,
+            "code_loc": 881,
+            "spec_loc": 118,
+            "proof_loc": 759
+          },
+          {
+            "file": "SyntaxCommon.thy",
+            "raw_loc": 283,
+            "code_loc": 227,
+            "spec_loc": 45,
+            "proof_loc": 179
+          },
+          {
+            "file": "Validator.thy",
+            "raw_loc": 73,
+            "code_loc": 64,
+            "spec_loc": 21,
+            "proof_loc": 39
+          }
+        ]
+      },
+      {
+        "group": "S2 (vreg IR, codec, evaluator, validator)",
+        "trusted_role": "Isabelle/HOL verified",
+        "file_count": 5,
+        "raw_loc": 3197,
+        "code_loc": 2964,
+        "spec_loc": 714,
+        "proof_loc": 2229,
+        "proof_to_spec_ratio": 3.122,
+        "files": [
+          {
+            "file": "RegIR.thy",
+            "raw_loc": 896,
+            "code_loc": 815,
+            "spec_loc": 180,
+            "proof_loc": 631
+          },
+          {
+            "file": "RegSyntax.thy",
+            "raw_loc": 355,
+            "code_loc": 311,
+            "spec_loc": 261,
+            "proof_loc": 45
+          },
+          {
+            "file": "RegSyntaxProofs.thy",
+            "raw_loc": 436,
+            "code_loc": 397,
+            "spec_loc": 59,
+            "proof_loc": 334
+          },
+          {
+            "file": "RegValidator.thy",
+            "raw_loc": 353,
+            "code_loc": 331,
+            "spec_loc": 17,
+            "proof_loc": 310
+          },
+          {
+            "file": "SymEvalReg.thy",
+            "raw_loc": 1157,
+            "code_loc": 1110,
+            "spec_loc": 197,
+            "proof_loc": 909
+          }
+        ]
+      },
+      {
+        "group": "S3 (universal Elaborate/ResolveInstances proofs)",
+        "trusted_role": "Isabelle/HOL verified",
+        "file_count": 2,
+        "raw_loc": 5312,
+        "code_loc": 5176,
+        "spec_loc": 113,
+        "proof_loc": 5055,
+        "proof_to_spec_ratio": 44.735,
+        "files": [
+          {
+            "file": "ElaborateProofs.thy",
+            "raw_loc": 1343,
+            "code_loc": 1304,
+            "spec_loc": 20,
+            "proof_loc": 1280
+          },
+          {
+            "file": "ResolveInstancesProofs.thy",
+            "raw_loc": 3969,
+            "code_loc": 3872,
+            "spec_loc": 93,
+            "proof_loc": 3775
+          }
+        ]
+      },
+      {
+        "group": "S4 (Circuit_0 IR, lowering, proofs, OpenQASM codec)",
+        "trusted_role": "Isabelle/HOL verified",
+        "file_count": 5,
+        "raw_loc": 10376,
+        "code_loc": 9916,
+        "spec_loc": 825,
+        "proof_loc": 9069,
+        "proof_to_spec_ratio": 10.993,
+        "files": [
+          {
+            "file": "CircuitIR.thy",
+            "raw_loc": 1086,
+            "code_loc": 980,
+            "spec_loc": 111,
+            "proof_loc": 865
+          },
+          {
+            "file": "CircuitLowering.thy",
+            "raw_loc": 347,
+            "code_loc": 303,
+            "spec_loc": 231,
+            "proof_loc": 68
+          },
+          {
+            "file": "CircuitLoweringProofs.thy",
+            "raw_loc": 7701,
+            "code_loc": 7548,
+            "spec_loc": 124,
+            "proof_loc": 7420
+          },
+          {
+            "file": "CircuitSyntax.thy",
+            "raw_loc": 406,
+            "code_loc": 349,
+            "spec_loc": 271,
+            "proof_loc": 71
+          },
+          {
+            "file": "CircuitSyntaxProofs.thy",
+            "raw_loc": 836,
+            "code_loc": 736,
+            "spec_loc": 88,
+            "proof_loc": 645
+          }
+        ]
+      },
+      {
+        "group": "Integration (CLI, Export)",
+        "trusted_role": "Isabelle/HOL verified + code export",
+        "file_count": 2,
+        "raw_loc": 583,
+        "code_loc": 530,
+        "spec_loc": 294,
+        "proof_loc": 228,
+        "proof_to_spec_ratio": 0.776,
+        "files": [
+          {
+            "file": "CLI.thy",
+            "raw_loc": 175,
+            "code_loc": 156,
+            "spec_loc": 106,
+            "proof_loc": 46
+          },
+          {
+            "file": "Export.thy",
+            "raw_loc": 408,
+            "code_loc": 374,
+            "spec_loc": 188,
+            "proof_loc": 182
+          }
+        ]
+      }
+    ],
+    "isabelle_totals": {
+      "file_count": 45,
+      "raw_loc": 35010,
+      "code_loc": 32945,
+      "spec_loc": 4551,
+      "proof_loc": 28202,
+      "proof_to_spec_ratio": 6.197
+    },
+    "untrusted_and_glue_groups": [
+      {
+        "group": "Untrusted C++ MLIR passes & dialect defs",
+        "trusted_role": "Untrusted (certified per-run by spec-validator)",
+        "file_count": 14,
+        "raw_loc": 2304,
+        "code_loc": 1939,
+        "files": [
+          {
+            "file": "AssignQubits.cpp",
+            "raw_loc": 144,
+            "code_loc": 119
+          },
+          {
+            "file": "Instances.cpp",
+            "raw_loc": 78,
+            "code_loc": 58
+          },
+          {
+            "file": "LowerToReg.cpp",
+            "raw_loc": 413,
+            "code_loc": 365
+          },
+          {
+            "file": "Mem2Reg.cpp",
+            "raw_loc": 101,
+            "code_loc": 84
+          },
+          {
+            "file": "Rewrites.cpp",
+            "raw_loc": 293,
+            "code_loc": 247
+          },
+          {
+            "file": "Scalarize.cpp",
+            "raw_loc": 167,
+            "code_loc": 138
+          },
+          {
+            "file": "ScheduleRelease.cpp",
+            "raw_loc": 340,
+            "code_loc": 290
+          },
+          {
+            "file": "ValueDist.cpp",
+            "raw_loc": 263,
+            "code_loc": 225
+          },
+          {
+            "file": "ValueDist.h",
+            "raw_loc": 34,
+            "code_loc": 28
+          },
+          {
+            "file": "ValueDist.td",
+            "raw_loc": 142,
+            "code_loc": 109
+          },
+          {
+            "file": "ValueReg.cpp",
+            "raw_loc": 173,
+            "code_loc": 150
+          },
+          {
+            "file": "ValueReg.h",
+            "raw_loc": 25,
+            "code_loc": 21
+          },
+          {
+            "file": "ValueReg.td",
+            "raw_loc": 106,
+            "code_loc": 83
+          },
+          {
+            "file": "spec-compiler-opt.cpp",
+            "raw_loc": 25,
+            "code_loc": 22
+          }
+        ]
+      },
+      {
+        "group": "Poly/ML CLI glue (cli_main.sml)",
+        "trusted_role": "Thin I/O shim in TCB",
+        "file_count": 1,
+        "raw_loc": 126,
+        "code_loc": 100,
+        "files": [
+          {
+            "file": "cli_main.sml",
+            "raw_loc": 126,
+            "code_loc": 100
+          }
+        ]
+      },
+      {
+        "group": "Python runtime orchestration (excl. tests/demos/benchmarks.py)",
+        "trusted_role": "Untrusted wrapper + Pass 1 PyZX/Qiskit backend (trusted_in_coq=False)",
+        "file_count": 5,
+        "raw_loc": 1452,
+        "code_loc": 1176,
+        "files": [
+          {
+            "file": "__init__.py",
+            "raw_loc": 99,
+            "code_loc": 92
+          },
+          {
+            "file": "circuit_eval.py",
+            "raw_loc": 594,
+            "code_loc": 448
+          },
+          {
+            "file": "cli.py",
+            "raw_loc": 183,
+            "code_loc": 171
+          },
+          {
+            "file": "pipeline.py",
+            "raw_loc": 347,
+            "code_loc": 298
+          },
+          {
+            "file": "validator.py",
+            "raw_loc": 229,
+            "code_loc": 167
+          }
+        ]
+      },
+      {
+        "group": "Python benchmark runner (benchmarks.py)",
+        "trusted_role": "Evaluation harness (outside TCB)",
+        "file_count": 1,
+        "raw_loc": 1877,
+        "code_loc": 1653,
+        "files": [
+          {
+            "file": "benchmarks.py",
+            "raw_loc": 1877,
+            "code_loc": 1653
+          }
+        ]
+      }
+    ],
+    "observed_validator_build": {
+      "session": "Spec_Compiler_Validator",
+      "commit": "3744e70",
+      "elapsed": "0:02:36",
+      "elapsed_seconds": 156.0,
+      "cpu_seconds": 267.556,
+      "source": "Recorded Isabelle/PolyML session build log at commit 3744e70"
+    },
+    "openqasm2_cross_tool_seam": {
+      "format": "OpenQASM 2.0 (qelib1.inc-native subset, zero cp gates, parse_circ/print_circ round-trip proved)",
+      "pass_1": {
+        "backend": "PyZXQiskitBackend",
+        "status": "active",
+        "trusted_in_coq": false,
+        "role": "Unverified Python ZX-calculus full_reduce + extract_circuit + Qiskit equivalence baseline"
+      },
+      "pass_2": {
+        "backend": "VOQCBackend",
+        "status": "stub",
+        "trusted_in_coq": true,
+        "role": "Reserved seam for future Coq-extracted mlvoqc/pyvoqc cross-framework comparison"
+      }
+    }
+  }
+}
