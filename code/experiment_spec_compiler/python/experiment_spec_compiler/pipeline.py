@@ -7,10 +7,17 @@ from pathlib import Path
 import subprocess
 from typing import Sequence
 
+from experiment_spec_compiler.circuit_eval import (
+    CircuitEquivResult,
+    CircuitMetrics,
+    get_circuit_backend,
+)
 from experiment_spec_compiler.validator import (
     _find_tool,
     elaborate,
+    emit_circuit,
     resolve_instances_verified,
+    roundtrip_circuit,
     roundtrip_mlir,
     roundtrip_reg,
 )
@@ -69,6 +76,23 @@ class RegCompileResult:
     mlir_pre: str
     mlir_post: str
     mlir_reg: str
+    stages: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class CircuitCompileResult:
+    passes: tuple[str, ...]
+    reg_passes: tuple[str, ...]
+    mlir_pre: str
+    mlir_post: str
+    mlir_reg: str
+    qasm2: str
+    circuit_backend: str
+    circuit_trusted_in_coq: bool
+    optimized_qasm2: str | None = None
+    metrics: CircuitMetrics | None = None
+    opt_metrics: CircuitMetrics | None = None
+    equiv: CircuitEquivResult | None = None
     stages: tuple[tuple[str, str], ...] = ()
 
 
@@ -245,4 +269,79 @@ def compile_to_reg(
         mlir_post=vdist_res.mlir_post,
         mlir_reg=mlir_reg,
         stages=tuple(stage_list),
+    )
+
+
+def compile_to_circuit(
+    source: str,
+    *,
+    passes: Sequence[str] | None = None,
+    skip: Sequence[str] = (),
+    rewrites: bool = False,
+    strategy: str = "lazy",
+    budget: int | None = None,
+    verified_instances: bool = False,
+    roundtrip_check: bool = True,
+    record_stages: bool = False,
+    optimize_circuit: bool = False,
+    circuit_backend: str = "pyzx",
+    opt_bin: Path | None = None,
+    validator_bin: Path | None = None,
+) -> CircuitCompileResult:
+    """Compile ``source`` through ``vreg`` into OpenQASM 2.0 and optional backend optimization."""
+    backend = get_circuit_backend(circuit_backend)
+    if optimize_circuit and not backend.available() and backend.name != "voqc":
+        raise PipelineError(
+            f"Circuit backend {backend.name!r} is not available in this environment"
+        )
+
+    reg_res = compile_to_reg(
+        source,
+        passes=passes,
+        skip=skip,
+        rewrites=rewrites,
+        strategy=strategy,
+        budget=budget,
+        verified_instances=verified_instances,
+        roundtrip_check=roundtrip_check,
+        record_stages=record_stages,
+        opt_bin=opt_bin,
+        validator_bin=validator_bin,
+    )
+    qasm2_text = emit_circuit(reg_res.mlir_reg, validator_bin=validator_bin)
+    if roundtrip_check:
+        roundtrip_circuit(qasm2_text, validator_bin=validator_bin)
+
+    metrics: CircuitMetrics | None = None
+    optimized_qasm2: str | None = None
+    opt_metrics: CircuitMetrics | None = None
+    equiv: CircuitEquivResult | None = None
+
+    if optimize_circuit:
+        opt_res = backend.optimize(qasm2_text)
+        optimized_qasm2 = opt_res.qasm2
+        metrics = opt_res.metrics_before
+        opt_metrics = opt_res.metrics_after
+        equiv = backend.verify_equiv(qasm2_text, optimized_qasm2)
+        if not equiv.equivalent:
+            raise PipelineError(
+                f"Circuit optimization equivalence check failed ({backend.name}): {equiv.details}"
+            )
+    elif backend.available() and backend.name != "voqc":
+        metrics = backend.metrics(qasm2_text)
+
+    return CircuitCompileResult(
+        passes=reg_res.passes,
+        reg_passes=reg_res.reg_passes,
+        mlir_pre=reg_res.mlir_pre,
+        mlir_post=reg_res.mlir_post,
+        mlir_reg=reg_res.mlir_reg,
+        qasm2=qasm2_text,
+        circuit_backend=backend.name,
+        circuit_trusted_in_coq=backend.trusted_in_coq,
+        optimized_qasm2=optimized_qasm2,
+        metrics=metrics,
+        opt_metrics=opt_metrics,
+        equiv=equiv,
+        stages=reg_res.stages,
     )

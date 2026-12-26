@@ -24,5 +24,10 @@ session Spec_Compiler_Validator = Big_Step_RV_Semantics +
     RegSyntaxProofs
     SymEvalReg
     RegValidator
+    CircuitIR
+    CircuitLowering
+    CircuitLoweringProofs
+    CircuitSyntax
+    CircuitSyntaxProofs
     CLI
     Export

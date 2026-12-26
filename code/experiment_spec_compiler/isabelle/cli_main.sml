@@ -79,6 +79,29 @@ fun runRoundtripReg path =
 fun runResolveInstancesVerified path =
   handleCliResult (SpecValidator.resolve_instances_verified_text (readFileOrStdin path))
 
+fun runEmitCircuit path =
+  handleCliResult (SpecValidator.emit_circuit_text (readFileOrStdin path))
+
+fun runRoundtripCircuit path =
+  handleCliResult (SpecValidator.roundtrip_circuit_text (readFileOrStdin path))
+
+fun runCertifyCircuit (srcPath, prePath, postPath, regPath, circPath) =
+  if List.length (List.filter (fn p => p = "-") [srcPath, prePath, postPath, regPath, circPath]) > 1 then
+    raise CliUsageError "at most one input argument may be '-' (stdin)"
+  else
+    let
+      val src = readFileOrStdin srcPath
+      val pre = readFileOrStdin prePath
+      val post = readFileOrStdin postPath
+      val reg = readFileOrStdin regPath
+      val circ = readFileOrStdin circPath
+    in
+      case SpecValidator.certify_circuit_raw_text src pre post reg circ of
+        SpecValidator.CertOk => outAndExit ("CERTIFIED\n", 0)
+      | SpecValidator.CertReject reason => outAndExit ("REJECTED: " ^ reason ^ "\n", 1)
+      | SpecValidator.CertParseErr reason => outAndExit ("PARSE_ERROR: " ^ reason ^ "\n", 2)
+    end
+
 fun run () =
   (case CommandLine.arguments () of
      ["--compile-pre", srcPath] => runCompilePre srcPath
@@ -89,7 +112,11 @@ fun run () =
        runCertifyReg (srcPath, prePath, postPath, regPath)
    | ["--roundtrip-reg", regPath] => runRoundtripReg regPath
    | ["--resolve-instances-verified", mlirPath] => runResolveInstancesVerified mlirPath
-   | _ => raise CliUsageError "usage: spec-validator (--compile-pre <src> | --certify <src> <pre> <post> | --certify-reg <src> <pre> <post> <reg> | --roundtrip-mlir <mlir> | --roundtrip-reg <reg> | --roundtrip-src <src> | --resolve-instances-verified <mlir>)")
+   | ["--emit-circuit", regPath] => runEmitCircuit regPath
+   | ["--roundtrip-circuit", circPath] => runRoundtripCircuit circPath
+   | ["--certify-circuit", srcPath, prePath, postPath, regPath, circPath] =>
+       runCertifyCircuit (srcPath, prePath, postPath, regPath, circPath)
+   | _ => raise CliUsageError "usage: spec-validator (--compile-pre <src> | --certify <src> <pre> <post> | --certify-reg <src> <pre> <post> <reg> | --certify-circuit <src> <pre> <post> <reg> <qasm> | --emit-circuit <reg> | --roundtrip-mlir <mlir> | --roundtrip-reg <reg> | --roundtrip-circuit <qasm> | --roundtrip-src <src> | --resolve-instances-verified <mlir>)")
   handle CliUsageError msg => outAndExit ("CLI_ERROR: " ^ msg ^ "\n", 2)
        | IO.Io {name, ...} => outAndExit ("IO_ERROR: cannot read input: " ^ name ^ "\n", 2)
        | ex => outAndExit ("CLI_ERROR: " ^ exnMessage ex ^ "\n", 2)

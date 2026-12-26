@@ -6,10 +6,10 @@ This document specifies the architecture, TCB, and interfaces for `experiment_sp
 
 ## 0. Scope & Non-Leakage Rules
 
-- **In scope (Stages 0–4 + Stretch Goals S2 & S3):** Surface grammar of `Syntax.thy` (`SourceSyntax.thy`), `Value-dist` (`vdist`) generic MLIR dialect (`MLIRSyntax.thy`), Isabelle computational elaborator (`Elaborate.thy`), universal `∀p` compiler proofs (`ElaborateProofs.thy`, `ResolveInstances.thy`, `ResolveInstancesProofs.thy`), zero-rewrite and Stage 3/4 proven algebraic rewrite spines (`mem2reg`, `sccp`, `vdist-rewrites`, `cse`, `canonicalize`, `resolve-vdist-instances`), compositional `vdist` validator (`Validator.thy`), `S2` finite-width `Value-reg` (`vreg`) generic MLIR dialect and passes (`Scalarize.cpp`, `LowerToReg.cpp`, `ScheduleRelease.cpp`, `AssignQubits.cpp`), `S2` Isabelle formalisation and bidirectional codec (`RegIR.thy`, `RegSyntax.thy`, `RegSyntaxProofs.thy`, `SymEvalReg.thy`, `RegValidator.thy`), and unified Poly/ML CLI (`Export.thy` + `cli_main.sml` -> `spec-validator`). See [AGENTS.md](AGENTS.md) for local coding and verification standards.
+- **In scope (Stages 0–4 + Stretch Goals S2, S3 & S4):** Surface grammar of `Syntax.thy` (`SourceSyntax.thy`), `Value-dist` (`vdist`) generic MLIR dialect (`MLIRSyntax.thy`), Isabelle computational elaborator (`Elaborate.thy`), universal `∀p` compiler proofs (`ElaborateProofs.thy`, `ResolveInstances.thy`, `ResolveInstancesProofs.thy`), zero-rewrite and Stage 3/4 proven algebraic rewrite spines (`mem2reg`, `sccp`, `vdist-rewrites`, `cse`, `canonicalize`, `resolve-vdist-instances`), compositional `vdist` validator (`Validator.thy`), `S2` finite-width `Value-reg` (`vreg`) generic MLIR dialect and passes (`Scalarize.cpp`, `LowerToReg.cpp`, `ScheduleRelease.cpp`, `AssignQubits.cpp`), `S2` Isabelle formalisation and bidirectional codec (`RegIR.thy`, `RegSyntax.thy`, `RegSyntaxProofs.thy`, `SymEvalReg.thy`, `RegValidator.thy`), `S4` straight-line OpenQASM 2.0 circuit emission, Born-rule equivalence proofs, and bidirectional codec (`CircuitIR.thy`, `CircuitLowering.thy`, `CircuitLoweringProofs.thy`, `CircuitSyntax.thy`, `CircuitSyntaxProofs.thy`), pluggable Python Pass 1 circuit backend (`circuit_eval.py`: `PyZX` + `Qiskit`, `trusted_in_coq=False`, with Pass 2 `VOQCBackend` seam stub), and unified Poly/ML CLI (`Export.thy` + `cli_main.sml` -> `spec-validator`). See [AGENTS.md](AGENTS.md) for local coding and verification standards.
 - **Deferred Stretch Goals (Not Implemented — DO NOT IMPLEMENT HERE):**
   - `S1`: Small-step continuation machine (`M1–M7`) over the straight-line Model B grammar (optional / decoupled).
-  - `S4`: Initial straight-line circuit emission (`Circuit_0`), Isabelle proof/certification of probabilistic equivalence to Model B, and handoff of gate-level circuit rewrites (`Circuit_0 -> Circuit_opt`) to a formally verified circuit optimiser/verifier (VOQC/SQIR, VyZX, or Isabelle circuit/ZX checker; zero MQT).
+  - Pass 2 `VOQC` backend (Coq-verified cross-framework comparison over the same OpenQASM 2.0 seam; stubbed in `circuit_eval.py` without `opam`/OCaml/Coq setup).
 - **Out of scope (absent from formal Model B `Syntax.thy`; split to separate experiment):**
   - Booleans, comparisons, conditionals (`scf.if` / `vdist.select`), loops of any kind (`scf.for`, `scf.while`), or recursion.
 - **Zero bias leakage from `experiment_existing_ir`:**
@@ -142,6 +142,16 @@ Plus `"memref.alloca"() <{operandSegmentSizes = array<i32: 0, 0>}> : () -> memre
 - `spec-validator --resolve-instances-verified <mlir-file>`:
   - Exit `0`, stdout: canonical generic `vdist` MLIR after universally verified `ResolveInstances.resolve_ir_instances`.
   - Exit `2`, stdout: `PARSE_ERROR: <reason>` or `ELABORATE_ERROR: <reason>`.
+- `spec-validator --emit-circuit <reg-file>`:
+  - Exit `0`, stdout: canonical OpenQASM 2.0 `Circuit_0` (`parse_reg_mlir` -> `lower_reg_to_circ` -> `print_circ`, power-of-two uniform ranges, zero `cp` gates).
+  - Exit `2`, stdout: `PARSE_ERROR: <reason>` or `ELABORATE_ERROR: <reason>`.
+- `spec-validator --roundtrip-circuit <qasm-file>`:
+  - Exit `0`, stdout: canonical OpenQASM 2.0 (`parse_circ` -> `print_circ`, `CircuitSyntaxProofs.parse_print_circ_roundtrip`).
+  - Exit `2`, stdout: `PARSE_ERROR: <reason>`.
+- `spec-validator --certify-circuit <src-file> <pre-mlir-file> <post-mlir-file> <reg-mlir-file> <qasm-file>`:
+  - Exit `0`, stdout: `CERTIFIED` when `certify_reg_raw_text` succeeds, `parse_circ` parses `<qasm-file>`, `lower_reg_to_circ` reproduces the exact circuit, and `wf_circ_prog` holds (`CLI.certify_circuit_raw_text_sound`: under `wf_uniform_pow2_law_env L`, `circ_out_law cp = mu` equals the source program's Born-rule marginal distribution).
+  - Exit `1`, stdout: `REJECTED: <reason>` when certification fails.
+  - Exit `2`, stdout: `PARSE_ERROR: <reason>` on malformed inputs or bad arguments/files.
 
 ---
 
@@ -158,6 +168,17 @@ Implemented for Stretch Goal `S2` (strict ASCII alphabetical attribute dictionar
 8. `"vreg.return"() <{reg = R : i64}> : () -> ()`
 
 Pass pipeline (`spec-compiler-opt --pass-pipeline=... --mlir-print-op-generic`): `--vdist-scalarize`, `--vdist-to-vreg`, `--vreg-schedule-release{strategy=lazy|eager budget=N}`, `--vreg-assign-qubits{budget=N}`.
+
+---
+
+## 2C. OpenQASM 2.0 Gate-Level Circuit Subset (`CircuitIR.thy` / `CircuitSyntax.thy`)
+
+Implemented for Stretch Goal `S4` (exact `qelib1.inc`-native subset, zero `cp` gates, unconditional round-trip `parse_circ (print_circ cp) = Some cp`):
+- Header: `OPENQASM 2.0;` + `include "qelib1.inc";`
+- Declarations: `qreg q[<P>];` + `creg result[<W>];`
+- Gates: `x`, `z`, `h`, `s`, `sdg`, `t`, `tdg`, `cx`, `ch`, `ccx`, `ry(num/den)`, `rz(num/den)` (exact positive-denominator rational angles).
+- Measurements: strict sequential `measure q[m_i] -> result[i];` for `i = 0 .. W-1` (`cp_measured`).
+- Lowering scope (`lower_reg_to_circ`): exact `HOL-Probability` equivalence for power-of-two uniform ranges (`stop - start = 2^k`), Cuccaro ripple-carry addition & shift-and-add multiplication over `{x, cx, ccx}`, and exact inverse `U_r†` on `vreg.release`. Non-power-of-two `vreg.prep_dist` returns `Inl` cleanly rather than approximating irrational angles.
 
 ---
 
@@ -204,4 +225,4 @@ Pass pipeline (`spec-compiler-opt --pass-pipeline=... --mlir-print-op-generic`):
 2. `(1 / a) - (1 / a) -> 0` seeded in `MLIR_post`.
 
 ### Remaining Extension Hooks Documented (Not Implemented)
-- `S1` (optional small-step `M1–M7` on straight-line spec) and `S4` (initial `Circuit_0` emission, probabilistic equivalence to Model B & formally verified circuit-rewrite handoff) remain **unimplemented**. Booleans, comparisons, conditionals, and loops of any kind are outside the formal Model B spec and split out to a separate extended-language experiment.
+- `S1` (optional small-step `M1–M7` on straight-line spec) and Pass 2 `VOQC` cross-framework backend comparison remain **unimplemented**. Booleans, comparisons, conditionals, and loops of any kind are outside the formal Model B spec and split out to a separate extended-language experiment.

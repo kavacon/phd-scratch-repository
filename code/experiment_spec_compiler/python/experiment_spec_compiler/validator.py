@@ -187,6 +187,39 @@ def roundtrip_reg(reg_text: str, *, validator_bin: Path | None = None) -> str:
     return _run_stdin_transform("--roundtrip-reg", reg_text, validator_bin=validator_bin)
 
 
+def emit_circuit(mlir_reg: str, *, validator_bin: Path | None = None) -> str:
+    """Lower generic ``vreg`` MLIR to OpenQASM 2.0 via ``spec-validator --emit-circuit``."""
+    return _run_stdin_transform("--emit-circuit", mlir_reg, validator_bin=validator_bin)
+
+
+def roundtrip_circuit(qasm2_text: str, *, validator_bin: Path | None = None) -> str:
+    """Parse and canonically reprint OpenQASM 2.0 via ``spec-validator --roundtrip-circuit``."""
+    return _run_stdin_transform("--roundtrip-circuit", qasm2_text, validator_bin=validator_bin)
+
+
+def certify_circuit(
+    source: str,
+    mlir_pre: str,
+    mlir_post: str,
+    mlir_reg: str,
+    qasm2_text: str,
+    *,
+    validator_bin: Path | None = None,
+) -> CertificationResult:
+    """Certify raw ``(source, mlir_pre, mlir_post, mlir_reg, qasm2)`` via ``spec-validator --certify-circuit``."""
+    return _run_certify(
+        "--certify-circuit",
+        (
+            ("prog.v3", source),
+            ("pre.mlir", mlir_pre),
+            ("post.mlir", mlir_post),
+            ("reg.mlir", mlir_reg),
+            ("circ.qasm", qasm2_text),
+        ),
+        validator_bin=validator_bin,
+    )
+
+
 def resolve_instances_verified(mlir_text: str, *, validator_bin: Path | None = None) -> str:
     """Run the universally proved Isabelle SSA history-replay pass on generic ``vdist`` MLIR."""
     return _run_stdin_transform(
