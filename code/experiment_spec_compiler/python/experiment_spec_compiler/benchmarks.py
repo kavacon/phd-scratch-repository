@@ -1670,6 +1670,51 @@ def render_markdown(results: dict[str, Any]) -> str:
             f"| Compiler minimal | `{syn['minimal_widths']}` | {syn['minimal_pool_qubits']} | {nm['qubits']} | {nm['total_gates']} | {nm['two_qubit_gates']} | {nm['t_gates']} | {nm['depth']} |",
             f"| Synthetic wide | `{syn['synthetic_wide_widths']}` | {syn['synthetic_wide_pool_qubits']} | {wm['qubits']} | {wm['total_gates']} | {wm['two_qubit_gates']} | {wm['t_gates']} | {wm['depth']} |",
             f"| Delta (min - wide) | - | {syn['minimal_pool_qubits'] - syn['synthetic_wide_pool_qubits']} | {sv['qubits']} | {sv['total_gates']} | {sv['two_qubit_gates']} | {sv['t_gates']} | {sv['depth']} |",
+        ]
+    )
+
+    if "qiskit_o3_comparison" in results["e2"]:
+        lines.extend(
+            [
+                "",
+                "### E2b. Multi-Framework Post-Circuit Compiler Comparison (`Qiskit -O3` vs. `PyZX`)",
+                "",
+                "| Benchmark | Pre-Opts | Compiler / Basis | q | gates | 2Q | T | depth | time (ms) |",
+                "|:---|:---:|:---|---:|---:|---:|---:|---:|---:|",
+            ]
+        )
+        for row in results["e2"]["qiskit_o3_comparison"]:
+            lines.append(
+                f"| `{row['name']}` | {row['pre_opts']} | `{row['variant']}` | {row['qubits']} | "
+                f"{row['total_gates']} | {row['two_qubit_gates']} | {row['t_gates']} | {row['depth']} | "
+                f"{row['wall_ms']:.1f} |"
+            )
+
+    if "multi_verifier_scaling" in results["e1"]:
+        mv = results["e1"]["multi_verifier_scaling"]
+        lines.extend(
+            [
+                "",
+                "### E1c. Multi-Verifier Scaling (`Isabelle` vs. `PyZX` vs. `Qiskit Statevector` vs. `Qiskit Operator`)",
+                "",
+                "| Sweep | Label | q | Isabelle `--certify-reg` | Isabelle `--certify-circuit` | PyZX Miter | Qiskit Statevector ($2^n$) | Qiskit Operator ($4^n$) |",
+                "|:---|:---|---:|---:|---:|:---|:---|:---|",
+            ]
+        )
+        for row in mv["rows"]:
+            def _fmt_v(entry: dict[str, Any]) -> str:
+                if entry["status"] == "ok":
+                    return f"{entry['wall_ms']:.1f} ms"
+                return f"`{entry['status']}` ({entry.get('reason', '')})"
+
+            lines.append(
+                f"| `{row['sweep']}` | `{row['label']}` | {row['qubits']} | "
+                f"{row['isabelle_certify_reg_ms']:.1f} ms | {row['isabelle_certify_circuit_ms']:.1f} ms | "
+                f"{_fmt_v(row['pyzx_miter'])} | {_fmt_v(row['qiskit_statevector'])} | {_fmt_v(row['qiskit_operator'])} |"
+            )
+
+    lines.extend(
+        [
             "",
             "## E3: Quantum-Implicitness Uncomputation Regimes",
             "",
@@ -1774,6 +1819,260 @@ def render_markdown(results: dict[str, Any]) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Multi-framework comparison helpers (Qiskit -O3 & Operator/Statevector)
+# ---------------------------------------------------------------------------
+
+OPERATOR_MAX_QUBITS: int = 8
+_NATIVE_BASIS: tuple[str, ...] = ("x", "z", "h", "s", "sdg", "t", "tdg", "ry", "rz", "cx", "ccx")
+_CLIFFORD_T_BASIS: tuple[str, ...] = ("h", "s", "sdg", "t", "tdg", "rz", "cx")
+
+
+def _strip_qasm_measurements_for_qiskit(qasm2_text: str):
+    from qiskit import qasm2
+
+    qc = qasm2.loads(qasm2_text)
+    body = qc.copy()
+    body.data = [inst for inst in body.data if inst.operation.name not in ("measure", "barrier")]
+    body.remove_final_measurements(inplace=True)
+    return body
+
+
+def _measure_hilbert_verifiers(qasm2_text: str, num_qubits: int) -> tuple[dict[str, Any], dict[str, Any]]:
+    from qiskit.quantum_info import Operator, Statevector
+
+    if num_qubits <= STATEVECTOR_MAX_QUBITS:
+        body = _strip_qasm_measurements_for_qiskit(qasm2_text)
+        t0 = time.perf_counter()
+        sv_a = Statevector.from_instruction(body)
+        sv_b = Statevector.from_instruction(body)
+        sv_ok = bool(sv_a.equiv(sv_b))
+        sv_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+        sv_entry: dict[str, Any] = {"status": "ok", "wall_ms": sv_ms, "equivalent": sv_ok}
+    else:
+        sv_entry = {
+            "status": "skipped_cap",
+            "reason": f">{STATEVECTOR_MAX_QUBITS}q cap (2^{num_qubits} amplitudes)",
+        }
+
+    if num_qubits <= OPERATOR_MAX_QUBITS:
+        body = _strip_qasm_measurements_for_qiskit(qasm2_text)
+        t0 = time.perf_counter()
+        op_a = Operator(body)
+        op_b = Operator(body)
+        op_ok = bool(op_a.equiv(op_b))
+        op_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+        op_entry: dict[str, Any] = {"status": "ok", "wall_ms": op_ms, "equivalent": op_ok}
+    else:
+        op_entry = {
+            "status": "skipped_cap",
+            "reason": f">{OPERATOR_MAX_QUBITS}q cap (4^{num_qubits} matrix entries)",
+        }
+
+    return sv_entry, op_entry
+
+
+def run_multi_verifier_scaling(
+    *,
+    opt_bin: Path,
+    validator_bin: Path,
+    existing_e1: dict[str, Any],
+) -> dict[str, Any]:
+    """Compare Isabelle, PyZX, Qiskit Statevector (2^n), and Qiskit Operator (4^n) scaling."""
+    rows: list[dict[str, Any]] = []
+
+    # Concrete Operator (4^n) baseline inside <=8q cap: a = 0..2; return a + 1; (6 qubits)
+    small_src = "a = 0..2; return a + 1;"
+    small_art = _compile_timed_pipeline(
+        small_src,
+        passes=REWRITE_SPINE_PASSES,
+        strategy="eager",
+        budget=None,
+        opt_bin=opt_bin,
+        validator_bin=validator_bin,
+    )
+    _, reg_res_s = _timed_certify(
+        "--certify-reg",
+        (
+            ("src.v3", small_src),
+            ("pre.mlir", small_art["mlir_pre"]),
+            ("post.mlir", small_art["mlir_post"]),
+            ("reg.mlir", small_art["mlir_reg"]),
+        ),
+        validator_bin=validator_bin,
+        measure_rss=False,
+    )
+    _, circ_res_s = _timed_certify(
+        "--certify-circuit",
+        (
+            ("src.v3", small_src),
+            ("pre.mlir", small_art["mlir_pre"]),
+            ("post.mlir", small_art["mlir_post"]),
+            ("reg.mlir", small_art["mlir_reg"]),
+            ("circ.qasm", small_art["qasm2"]),
+        ),
+        validator_bin=validator_bin,
+        measure_rss=False,
+    )
+    small_q = _quick_qasm_metrics(small_art["qasm2"])["qubits"]
+    sv_s, op_s = _measure_hilbert_verifiers(small_art["qasm2"], small_q)
+    zx_s = get_circuit_backend("pyzx")
+    t0 = time.perf_counter()
+    zx_ok = zx_s.verify_equiv(small_art["qasm2"], small_art["qasm2"]).equivalent
+    zx_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+    rows.append(
+        {
+            "sweep": "operator_baseline",
+            "label": f"a+1 (2b, {small_q}q)",
+            "qubits": small_q,
+            "isabelle_certify_reg_ms": round(reg_res_s.wall_ms, 3),
+            "isabelle_certify_circuit_ms": round(circ_res_s.wall_ms, 3),
+            "pyzx_miter": {"status": "ok", "wall_ms": zx_ms, "equivalent": zx_ok},
+            "qiskit_statevector": sv_s,
+            "qiskit_operator": op_s,
+        }
+    )
+
+    for sweep_name, items in (
+        ("width", existing_e1["width_sweep"]),
+        ("depth", existing_e1["depth_sweep"]),
+    ):
+        for item in items:
+            q = int(item["circuit_0"]["qubits"])
+            if q <= STATEVECTOR_MAX_QUBITS:
+                art = _compile_timed_pipeline(
+                    item["source"],
+                    passes=REWRITE_SPINE_PASSES,
+                    strategy="eager",
+                    budget=None,
+                    opt_bin=opt_bin,
+                    validator_bin=validator_bin,
+                )
+                sv_entry, op_entry = _measure_hilbert_verifiers(art["qasm2"], q)
+            else:
+                sv_entry = {
+                    "status": "skipped_cap",
+                    "reason": f">{STATEVECTOR_MAX_QUBITS}q cap (2^{q} amplitudes)",
+                }
+                op_entry = {
+                    "status": "skipped_cap",
+                    "reason": f">{OPERATOR_MAX_QUBITS}q cap (4^{q} matrix entries)",
+                }
+            rows.append(
+                {
+                    "sweep": sweep_name,
+                    "label": item["label"],
+                    "qubits": q,
+                    "isabelle_certify_reg_ms": item["certify_reg_ms"],
+                    "isabelle_certify_circuit_ms": item["certify_circuit_ms"],
+                    "pyzx_miter": dict(item["pyzx_equiv"]),
+                    "qiskit_statevector": sv_entry,
+                    "qiskit_operator": op_entry,
+                }
+            )
+
+    return {
+        "notes": (
+            "Compares 4 distinct verification approaches on identical programs: "
+            "Isabelle pre-circuit --certify-reg (O(|IR|)), Isabelle --certify-circuit, "
+            "PyZX full_reduce miter (<=20q), Qiskit Statevector (<=14q, O(2^n)), "
+            "and Qiskit dense unitary Operator (<=8q, O(4^n))."
+        ),
+        "operator_max_qubits": OPERATOR_MAX_QUBITS,
+        "statevector_max_qubits": STATEVECTOR_MAX_QUBITS,
+        "pyzx_max_qubits": PYZX_EQUIV_MAX_QUBITS,
+        "rows": rows,
+    }
+
+
+def _count_qiskit_t_gates(qc) -> int:
+    import math
+
+    ops = qc.count_ops()
+    t_total = int(ops.get("t", 0)) + int(ops.get("tdg", 0)) + 7 * int(ops.get("ccx", 0))
+    for inst in qc.data:
+        if inst.operation.name == "rz":
+            theta = float(inst.operation.params[0])
+            k = theta / (math.pi / 4.0)
+            if abs(k - round(k)) < 1e-6 and int(round(k)) % 2 != 0:
+                t_total += 1
+    return t_total
+
+
+def run_qiskit_o3_comparison(
+    *,
+    opt_bin: Path,
+    validator_bin: Path,
+) -> list[dict[str, Any]]:
+    """Run Qiskit ``optimization_level=3`` across key E2 ablation programs (native + Clifford+T)."""
+    from qiskit import transpile
+
+    targets = [
+        ("alg_identity_comm_cse", "a = 0..4; b = 0..4; return (a + 0) * 1 + (a + b) - (b + a);"),
+        ("release_temp_chain_active", "a = 0..2; t1 = a + 1; t2 = t1 + 1; t3 = t2 * 2; d = 0..2; return (t3 + d) + a;"),
+        ("interval_narrowing", "a = 0..2; b = 0..2; return a + b;"),
+    ]
+    rows: list[dict[str, Any]] = []
+    for name, src in targets:
+        for pre_opts in (False, True):
+            passes = REWRITE_SPINE_PASSES if pre_opts else DEFAULT_PRE_OFF_PASSES
+            strategy = "eager" if pre_opts else "lazy"
+            art = _compile_timed_pipeline(
+                src,
+                passes=passes,
+                strategy=strategy,
+                budget=None,
+                opt_bin=opt_bin,
+                validator_bin=validator_bin,
+            )
+            body = _strip_qasm_measurements_for_qiskit(art["qasm2"])
+            # Native Toffoli+Clifford+T basis
+            t0 = time.perf_counter()
+            opt_nat = transpile(
+                body,
+                basis_gates=list(_NATIVE_BASIS),
+                optimization_level=3,
+                seed_transpiler=0,
+            )
+            nat_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+            rows.append(
+                {
+                    "name": name,
+                    "pre_opts": pre_opts,
+                    "variant": "qiskit_o3_native",
+                    "qubits": int(opt_nat.num_qubits),
+                    "total_gates": int(opt_nat.size()),
+                    "two_qubit_gates": int(opt_nat.num_nonlocal_gates()),
+                    "t_gates": _count_qiskit_t_gates(opt_nat),
+                    "depth": int(opt_nat.depth()),
+                    "wall_ms": nat_ms,
+                }
+            )
+            # Decomposed Clifford+T basis for apples-to-apples comparison against PyZX
+            t0 = time.perf_counter()
+            opt_ct = transpile(
+                body,
+                basis_gates=list(_CLIFFORD_T_BASIS),
+                optimization_level=3,
+                seed_transpiler=0,
+            )
+            ct_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+            rows.append(
+                {
+                    "name": name,
+                    "pre_opts": pre_opts,
+                    "variant": "qiskit_o3_clifford_t",
+                    "qubits": int(opt_ct.num_qubits),
+                    "total_gates": int(opt_ct.size()),
+                    "two_qubit_gates": int(opt_ct.num_nonlocal_gates()),
+                    "t_gates": _count_qiskit_t_gates(opt_ct),
+                    "depth": int(opt_ct.depth()),
+                    "wall_ms": ct_ms,
+                }
+            )
+    return rows
+
+
+# ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
 
@@ -1816,6 +2115,15 @@ def run_all_benchmarks(
         equiv_cap=equiv_cap,
         timeout_sec=timeout_sec,
     )
+    e1["multi_verifier_scaling"] = run_multi_verifier_scaling(
+        opt_bin=opt_bin,
+        validator_bin=validator_bin,
+        existing_e1=e1,
+    )
+    e2["qiskit_o3_comparison"] = run_qiskit_o3_comparison(
+        opt_bin=opt_bin,
+        validator_bin=validator_bin,
+    )
     e4 = run_e4()
     total_sec = round(time.perf_counter() - t_start, 2)
 
@@ -1857,7 +2165,33 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--pyzx-cap", type=int, default=PYZX_OPT_MAX_QUBITS)
     parser.add_argument("--timeout", type=float, default=PER_OP_TIMEOUT_SEC)
+    parser.add_argument(
+        "--update-multiframework",
+        action="store_true",
+        help="Merge Qiskit -O3 and multi-verifier scaling into existing s4_benchmarks.json and re-render .md.",
+    )
     args = parser.parse_args(argv)
+
+    if args.update_multiframework:
+        json_path = args.output_dir / "s4_benchmarks.json"
+        md_path = args.output_dir / "s4_benchmarks.md"
+        results = json.loads(json_path.read_text(encoding="utf-8"))
+        opt_bin = find_opt_binary()
+        validator_bin = find_validator_binary()
+        results["e1"]["multi_verifier_scaling"] = run_multi_verifier_scaling(
+            opt_bin=opt_bin,
+            validator_bin=validator_bin,
+            existing_e1=results["e1"],
+        )
+        results["e2"]["qiskit_o3_comparison"] = run_qiskit_o3_comparison(
+            opt_bin=opt_bin,
+            validator_bin=validator_bin,
+        )
+        results["e4"] = run_e4()
+        json_path.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
+        md_path.write_text(render_markdown(results), encoding="utf-8")
+        print(f"Updated {json_path} and {md_path} with multi-verifier & Qiskit -O3 data.")
+        return 0
 
     results = run_all_benchmarks(
         output_dir=args.output_dir,

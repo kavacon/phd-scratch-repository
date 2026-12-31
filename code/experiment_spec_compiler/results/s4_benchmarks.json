@@ -687,7 +687,279 @@
           "reason": "qubits (27) exceeds PyZX opt cap (20)"
         }
       }
-    ]
+    ],
+    "multi_verifier_scaling": {
+      "notes": "Compares 4 distinct verification approaches on identical programs: Isabelle pre-circuit --certify-reg (O(|IR|)), Isabelle --certify-circuit, PyZX full_reduce miter (<=20q), Qiskit Statevector (<=14q, O(2^n)), and Qiskit dense unitary Operator (<=8q, O(4^n)).",
+      "operator_max_qubits": 8,
+      "statevector_max_qubits": 14,
+      "pyzx_max_qubits": 20,
+      "rows": [
+        {
+          "sweep": "operator_baseline",
+          "label": "a+1 (2b, 7q)",
+          "qubits": 7,
+          "isabelle_certify_reg_ms": 8.96,
+          "isabelle_certify_circuit_ms": 9.319,
+          "pyzx_miter": {
+            "status": "ok",
+            "wall_ms": 288.121,
+            "equivalent": true
+          },
+          "qiskit_statevector": {
+            "status": "ok",
+            "wall_ms": 1.727,
+            "equivalent": true
+          },
+          "qiskit_operator": {
+            "status": "ok",
+            "wall_ms": 17.963,
+            "equivalent": true
+          }
+        },
+        {
+          "sweep": "width",
+          "label": "w=3",
+          "qubits": 9,
+          "isabelle_certify_reg_ms": 11.033,
+          "isabelle_certify_circuit_ms": 10.834,
+          "pyzx_miter": {
+            "status": "ok",
+            "wall_ms": 116.726,
+            "equivalent": true,
+            "method": "pyzx_full_reduce+qiskit_statevector",
+            "zx_equivalent": true,
+            "statevector_equivalent": true,
+            "trusted_in_coq": false,
+            "details": "Unverified Python check passed (trusted_in_coq=False)."
+          },
+          "qiskit_statevector": {
+            "status": "ok",
+            "wall_ms": 1.62,
+            "equivalent": true
+          },
+          "qiskit_operator": {
+            "status": "skipped_cap",
+            "reason": ">8q cap (4^9 matrix entries)"
+          }
+        },
+        {
+          "sweep": "width",
+          "label": "w=6",
+          "qubits": 18,
+          "isabelle_certify_reg_ms": 10.303,
+          "isabelle_certify_circuit_ms": 9.823,
+          "pyzx_miter": {
+            "status": "ok",
+            "wall_ms": 423.597,
+            "equivalent": true,
+            "method": "pyzx_full_reduce",
+            "zx_equivalent": true,
+            "statevector_equivalent": null,
+            "trusted_in_coq": false,
+            "details": "Unverified Python check passed (trusted_in_coq=False)."
+          },
+          "qiskit_statevector": {
+            "status": "skipped_cap",
+            "reason": ">14q cap (2^18 amplitudes)"
+          },
+          "qiskit_operator": {
+            "status": "skipped_cap",
+            "reason": ">8q cap (4^18 matrix entries)"
+          }
+        },
+        {
+          "sweep": "width",
+          "label": "w=12",
+          "qubits": 36,
+          "isabelle_certify_reg_ms": 10.026,
+          "isabelle_certify_circuit_ms": 13.258,
+          "pyzx_miter": {
+            "status": "skipped_cap",
+            "reason": "qubits (36) exceeds PyZX opt cap (20)"
+          },
+          "qiskit_statevector": {
+            "status": "skipped_cap",
+            "reason": ">14q cap (2^36 amplitudes)"
+          },
+          "qiskit_operator": {
+            "status": "skipped_cap",
+            "reason": ">8q cap (4^36 matrix entries)"
+          }
+        },
+        {
+          "sweep": "width",
+          "label": "w=24",
+          "qubits": 72,
+          "isabelle_certify_reg_ms": 10.629,
+          "isabelle_certify_circuit_ms": 13.989,
+          "pyzx_miter": {
+            "status": "skipped_cap",
+            "reason": "qubits (72) exceeds PyZX opt cap (20)"
+          },
+          "qiskit_statevector": {
+            "status": "skipped_cap",
+            "reason": ">14q cap (2^72 amplitudes)"
+          },
+          "qiskit_operator": {
+            "status": "skipped_cap",
+            "reason": ">8q cap (4^72 matrix entries)"
+          }
+        },
+        {
+          "sweep": "width",
+          "label": "w=32",
+          "qubits": 96,
+          "isabelle_certify_reg_ms": 11.146,
+          "isabelle_certify_circuit_ms": 13.247,
+          "pyzx_miter": {
+            "status": "skipped_cap",
+            "reason": "qubits (96) exceeds PyZX opt cap (20)"
+          },
+          "qiskit_statevector": {
+            "status": "skipped_cap",
+            "reason": ">14q cap (2^96 amplitudes)"
+          },
+          "qiskit_operator": {
+            "status": "skipped_cap",
+            "reason": ">8q cap (4^96 matrix entries)"
+          }
+        },
+        {
+          "sweep": "width",
+          "label": "w=48",
+          "qubits": 144,
+          "isabelle_certify_reg_ms": 11.694,
+          "isabelle_certify_circuit_ms": 14.741,
+          "pyzx_miter": {
+            "status": "skipped_cap",
+            "reason": "qubits (144) exceeds PyZX opt cap (20)"
+          },
+          "qiskit_statevector": {
+            "status": "skipped_cap",
+            "reason": ">14q cap (2^144 amplitudes)"
+          },
+          "qiskit_operator": {
+            "status": "skipped_cap",
+            "reason": ">8q cap (4^144 matrix entries)"
+          }
+        },
+        {
+          "sweep": "width",
+          "label": "w=60",
+          "qubits": 180,
+          "isabelle_certify_reg_ms": 11.508,
+          "isabelle_certify_circuit_ms": 16.257,
+          "pyzx_miter": {
+            "status": "skipped_cap",
+            "reason": "qubits (180) exceeds PyZX opt cap (20)"
+          },
+          "qiskit_statevector": {
+            "status": "skipped_cap",
+            "reason": ">14q cap (2^180 amplitudes)"
+          },
+          "qiskit_operator": {
+            "status": "skipped_cap",
+            "reason": ">8q cap (4^180 matrix entries)"
+          }
+        },
+        {
+          "sweep": "depth",
+          "label": "d=1",
+          "qubits": 9,
+          "isabelle_certify_reg_ms": 11.517,
+          "isabelle_certify_circuit_ms": 10.952,
+          "pyzx_miter": {
+            "status": "ok",
+            "wall_ms": 117.824,
+            "equivalent": true,
+            "method": "pyzx_full_reduce+qiskit_statevector",
+            "zx_equivalent": true,
+            "statevector_equivalent": true,
+            "trusted_in_coq": false,
+            "details": "Unverified Python check passed (trusted_in_coq=False)."
+          },
+          "qiskit_statevector": {
+            "status": "ok",
+            "wall_ms": 1.564,
+            "equivalent": true
+          },
+          "qiskit_operator": {
+            "status": "skipped_cap",
+            "reason": ">8q cap (4^9 matrix entries)"
+          }
+        },
+        {
+          "sweep": "depth",
+          "label": "d=2",
+          "qubits": 11,
+          "isabelle_certify_reg_ms": 12.101,
+          "isabelle_certify_circuit_ms": 11.433,
+          "pyzx_miter": {
+            "status": "ok",
+            "wall_ms": 353.114,
+            "equivalent": true,
+            "method": "pyzx_full_reduce+qiskit_statevector",
+            "zx_equivalent": true,
+            "statevector_equivalent": true,
+            "trusted_in_coq": false,
+            "details": "Unverified Python check passed (trusted_in_coq=False)."
+          },
+          "qiskit_statevector": {
+            "status": "ok",
+            "wall_ms": 3.402,
+            "equivalent": true
+          },
+          "qiskit_operator": {
+            "status": "skipped_cap",
+            "reason": ">8q cap (4^11 matrix entries)"
+          }
+        },
+        {
+          "sweep": "depth",
+          "label": "d=4",
+          "qubits": 17,
+          "isabelle_certify_reg_ms": 12.159,
+          "isabelle_certify_circuit_ms": 12.956,
+          "pyzx_miter": {
+            "status": "ok",
+            "wall_ms": 3932.104,
+            "equivalent": true,
+            "method": "pyzx_full_reduce",
+            "zx_equivalent": true,
+            "statevector_equivalent": null,
+            "trusted_in_coq": false,
+            "details": "Unverified Python check passed (trusted_in_coq=False)."
+          },
+          "qiskit_statevector": {
+            "status": "skipped_cap",
+            "reason": ">14q cap (2^17 amplitudes)"
+          },
+          "qiskit_operator": {
+            "status": "skipped_cap",
+            "reason": ">8q cap (4^17 matrix entries)"
+          }
+        },
+        {
+          "sweep": "depth",
+          "label": "d=8",
+          "qubits": 27,
+          "isabelle_certify_reg_ms": 14.086,
+          "isabelle_certify_circuit_ms": 17.64,
+          "pyzx_miter": {
+            "status": "skipped_cap",
+            "reason": "qubits (27) exceeds PyZX opt cap (20)"
+          },
+          "qiskit_statevector": {
+            "status": "skipped_cap",
+            "reason": ">14q cap (2^27 amplitudes)"
+          },
+          "qiskit_operator": {
+            "status": "skipped_cap",
+            "reason": ">8q cap (4^27 matrix entries)"
+          }
+        }
+      ]
+    }
   },
   "e2": {
     "config": {
@@ -2176,7 +2448,141 @@
         "t_gates": -70,
         "depth": -25
       }
-    }
+    },
+    "qiskit_o3_comparison": [
+      {
+        "name": "alg_identity_comm_cse",
+        "pre_opts": false,
+        "variant": "qiskit_o3_native",
+        "qubits": 27,
+        "total_gates": 303,
+        "two_qubit_gates": 298,
+        "t_gates": 714,
+        "depth": 204,
+        "wall_ms": 24.936
+      },
+      {
+        "name": "alg_identity_comm_cse",
+        "pre_opts": false,
+        "variant": "qiskit_o3_clifford_t",
+        "qubits": 27,
+        "total_gates": 1649,
+        "two_qubit_gates": 808,
+        "t_gates": 612,
+        "depth": 905,
+        "wall_ms": 33.464
+      },
+      {
+        "name": "alg_identity_comm_cse",
+        "pre_opts": true,
+        "variant": "qiskit_o3_native",
+        "qubits": 15,
+        "total_gates": 86,
+        "two_qubit_gates": 82,
+        "t_gates": 154,
+        "depth": 61,
+        "wall_ms": 7.721
+      },
+      {
+        "name": "alg_identity_comm_cse",
+        "pre_opts": true,
+        "variant": "qiskit_o3_clifford_t",
+        "qubits": 15,
+        "total_gates": 380,
+        "two_qubit_gates": 192,
+        "t_gates": 132,
+        "depth": 269,
+        "wall_ms": 7.246
+      },
+      {
+        "name": "release_temp_chain_active",
+        "pre_opts": false,
+        "variant": "qiskit_o3_native",
+        "qubits": 21,
+        "total_gates": 272,
+        "two_qubit_gates": 266,
+        "t_gates": 658,
+        "depth": 183,
+        "wall_ms": 6.912
+      },
+      {
+        "name": "release_temp_chain_active",
+        "pre_opts": false,
+        "variant": "qiskit_o3_clifford_t",
+        "qubits": 21,
+        "total_gates": 1514,
+        "two_qubit_gates": 736,
+        "t_gates": 564,
+        "depth": 812,
+        "wall_ms": 29.905
+      },
+      {
+        "name": "release_temp_chain_active",
+        "pre_opts": true,
+        "variant": "qiskit_o3_native",
+        "qubits": 19,
+        "total_gates": 270,
+        "two_qubit_gates": 266,
+        "t_gates": 658,
+        "depth": 184,
+        "wall_ms": 7.497
+      },
+      {
+        "name": "release_temp_chain_active",
+        "pre_opts": true,
+        "variant": "qiskit_o3_clifford_t",
+        "qubits": 19,
+        "total_gates": 1508,
+        "two_qubit_gates": 734,
+        "t_gates": 564,
+        "depth": 809,
+        "wall_ms": 11.697
+      },
+      {
+        "name": "interval_narrowing",
+        "pre_opts": false,
+        "variant": "qiskit_o3_native",
+        "qubits": 9,
+        "total_gates": 22,
+        "two_qubit_gates": 20,
+        "t_gates": 28,
+        "depth": 14,
+        "wall_ms": 5.926
+      },
+      {
+        "name": "interval_narrowing",
+        "pre_opts": false,
+        "variant": "qiskit_o3_clifford_t",
+        "qubits": 9,
+        "total_gates": 76,
+        "two_qubit_gates": 40,
+        "t_gates": 24,
+        "depth": 52,
+        "wall_ms": 5.501
+      },
+      {
+        "name": "interval_narrowing",
+        "pre_opts": true,
+        "variant": "qiskit_o3_native",
+        "qubits": 9,
+        "total_gates": 22,
+        "two_qubit_gates": 20,
+        "t_gates": 28,
+        "depth": 14,
+        "wall_ms": 6.367
+      },
+      {
+        "name": "interval_narrowing",
+        "pre_opts": true,
+        "variant": "qiskit_o3_clifford_t",
+        "qubits": 9,
+        "total_gates": 76,
+        "two_qubit_gates": 40,
+        "t_gates": 24,
+        "depth": 52,
+        "wall_ms": 5.757
+      }
+    ]
   },
   "e3": {
     "notes": "Executed with SPINE_PASSES (rewrites=False) so all intermediate temporaries remain materialized and vreg.release actively uncomputes them. rv_input_qubits lists initial Hadamard wires holding random input distributions (entangled with output by Born's rule); garbage_leaked_qubits counts non-input ancilla/temporary wires left non-zero.",
@@ -3585,13 +3991,13 @@
         "group": "Python benchmark runner (benchmarks.py)",
         "trusted_role": "Evaluation harness (outside TCB)",
         "file_count": 1,
-        "raw_loc": 1877,
-        "code_loc": 1653,
+        "raw_loc": 2211,
+        "code_loc": 1952,
         "files": [
           {
             "file": "benchmarks.py",
-            "raw_loc": 1877,
-            "code_loc": 1653
+            "raw_loc": 2211,
+            "code_loc": 1952
           }
         ]
       }

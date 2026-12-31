@@ -77,6 +77,40 @@ Program: `a = 0..2; b = 0..2; return a + b;` (synthetic wide `widths=[8, 7, 8]`,
 | Synthetic wide | `[8, 7, 8]` | 15 | 24 | 62 | 60 | 98 | 40 |
 | Delta (min - wide) | - | -10 | -15 | -40 | -40 | -70 | -25 |
 
+### E2b. Multi-Framework Post-Circuit Compiler Comparison (`Qiskit -O3` vs. `PyZX`)
+
+| Benchmark | Pre-Opts | Compiler / Basis | q | gates | 2Q | T | depth | time (ms) |
+|:---|:---:|:---|---:|---:|---:|---:|---:|---:|
+| `alg_identity_comm_cse` | False | `qiskit_o3_native` | 27 | 303 | 298 | 714 | 204 | 24.9 |
+| `alg_identity_comm_cse` | False | `qiskit_o3_clifford_t` | 27 | 1649 | 808 | 612 | 905 | 33.5 |
+| `alg_identity_comm_cse` | True | `qiskit_o3_native` | 15 | 86 | 82 | 154 | 61 | 7.7 |
+| `alg_identity_comm_cse` | True | `qiskit_o3_clifford_t` | 15 | 380 | 192 | 132 | 269 | 7.2 |
+| `release_temp_chain_active` | False | `qiskit_o3_native` | 21 | 272 | 266 | 658 | 183 | 6.9 |
+| `release_temp_chain_active` | False | `qiskit_o3_clifford_t` | 21 | 1514 | 736 | 564 | 812 | 29.9 |
+| `release_temp_chain_active` | True | `qiskit_o3_native` | 19 | 270 | 266 | 658 | 184 | 7.5 |
+| `release_temp_chain_active` | True | `qiskit_o3_clifford_t` | 19 | 1508 | 734 | 564 | 809 | 11.7 |
+| `interval_narrowing` | False | `qiskit_o3_native` | 9 | 22 | 20 | 28 | 14 | 5.9 |
+| `interval_narrowing` | False | `qiskit_o3_clifford_t` | 9 | 76 | 40 | 24 | 52 | 5.5 |
+| `interval_narrowing` | True | `qiskit_o3_native` | 9 | 22 | 20 | 28 | 14 | 6.4 |
+| `interval_narrowing` | True | `qiskit_o3_clifford_t` | 9 | 76 | 40 | 24 | 52 | 5.8 |
+
+### E1c. Multi-Verifier Scaling (`Isabelle` vs. `PyZX` vs. `Qiskit Statevector` vs. `Qiskit Operator`)
+
+| Sweep | Label | q | Isabelle `--certify-reg` | Isabelle `--certify-circuit` | PyZX Miter | Qiskit Statevector ($2^n$) | Qiskit Operator ($4^n$) |
+|:---|:---|---:|---:|---:|:---|:---|:---|
+| `operator_baseline` | `a+1 (2b, 7q)` | 7 | 9.0 ms | 9.3 ms | 288.1 ms | 1.7 ms | 18.0 ms |
+| `width` | `w=3` | 9 | 11.0 ms | 10.8 ms | 116.7 ms | 1.6 ms | `skipped_cap` (>8q cap (4^9 matrix entries)) |
+| `width` | `w=6` | 18 | 10.3 ms | 9.8 ms | 423.6 ms | `skipped_cap` (>14q cap (2^18 amplitudes)) | `skipped_cap` (>8q cap (4^18 matrix entries)) |
+| `width` | `w=12` | 36 | 10.0 ms | 13.3 ms | `skipped_cap` (qubits (36) exceeds PyZX opt cap (20)) | `skipped_cap` (>14q cap (2^36 amplitudes)) | `skipped_cap` (>8q cap (4^36 matrix entries)) |
+| `width` | `w=24` | 72 | 10.6 ms | 14.0 ms | `skipped_cap` (qubits (72) exceeds PyZX opt cap (20)) | `skipped_cap` (>14q cap (2^72 amplitudes)) | `skipped_cap` (>8q cap (4^72 matrix entries)) |
+| `width` | `w=32` | 96 | 11.1 ms | 13.2 ms | `skipped_cap` (qubits (96) exceeds PyZX opt cap (20)) | `skipped_cap` (>14q cap (2^96 amplitudes)) | `skipped_cap` (>8q cap (4^96 matrix entries)) |
+| `width` | `w=48` | 144 | 11.7 ms | 14.7 ms | `skipped_cap` (qubits (144) exceeds PyZX opt cap (20)) | `skipped_cap` (>14q cap (2^144 amplitudes)) | `skipped_cap` (>8q cap (4^144 matrix entries)) |
+| `width` | `w=60` | 180 | 11.5 ms | 16.3 ms | `skipped_cap` (qubits (180) exceeds PyZX opt cap (20)) | `skipped_cap` (>14q cap (2^180 amplitudes)) | `skipped_cap` (>8q cap (4^180 matrix entries)) |
+| `depth` | `d=1` | 9 | 11.5 ms | 11.0 ms | 117.8 ms | 1.6 ms | `skipped_cap` (>8q cap (4^9 matrix entries)) |
+| `depth` | `d=2` | 11 | 12.1 ms | 11.4 ms | 353.1 ms | 3.4 ms | `skipped_cap` (>8q cap (4^11 matrix entries)) |
+| `depth` | `d=4` | 17 | 12.2 ms | 13.0 ms | 3932.1 ms | `skipped_cap` (>14q cap (2^17 amplitudes)) | `skipped_cap` (>8q cap (4^17 matrix entries)) |
+| `depth` | `d=8` | 27 | 14.1 ms | 17.6 ms | `skipped_cap` (qubits (27) exceeds PyZX opt cap (20)) | `skipped_cap` (>14q cap (2^27 amplitudes)) | `skipped_cap` (>8q cap (4^27 matrix entries)) |
+
 ## E3: Quantum-Implicitness Uncomputation Regimes
 
 Executed with SPINE_PASSES (rewrites=False) so all intermediate temporaries remain materialized and vreg.release actively uncomputes them. rv_input_qubits lists initial Hadamard wires holding random input distributions (entangled with output by Born's rule); garbage_leaked_qubits counts non-input ancilla/temporary wires left non-zero.
@@ -131,7 +165,7 @@ Isabelle: excludes blank lines, (* ... *) comments, and section/text \<open>...\
 | Untrusted C++ MLIR passes & dialect defs | 14 | 2304 | 1939 | Untrusted (certified per-run by spec-validator) |
 | Poly/ML CLI glue (cli_main.sml) | 1 | 126 | 100 | Thin I/O shim in TCB |
 | Python runtime orchestration (excl. tests/demos/benchmarks.py) | 5 | 1452 | 1176 | Untrusted wrapper + Pass 1 PyZX/Qiskit backend (trusted_in_coq=False) |
-| Python benchmark runner (benchmarks.py) | 1 | 1877 | 1653 | Evaluation harness (outside TCB) |
+| Python benchmark runner (benchmarks.py) | 1 | 2211 | 1952 | Evaluation harness (outside TCB) |
 
 ### Build Time & OpenQASM 2.0 Cross-Tool Seam
 
